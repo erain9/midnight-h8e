@@ -16,14 +16,28 @@
 import { type Resource } from '@midnight-ntwrk/wallet';
 import { type Wallet } from '@midnight-ntwrk/wallet-api';
 import { stdin as input, stdout as output } from 'node:process';
+import { Buffer } from 'node:buffer';
 import { createInterface, type Interface } from 'node:readline/promises';
 import { type Logger } from 'pino';
 import { type StartedDockerComposeEnvironment, type DockerComposeEnvironment } from 'testcontainers';
 import { type CounterProviders, type DeployedCounterContract } from './common-types';
 import { type Config, StandaloneConfig } from './config';
 import * as api from './api';
+import {
+  deriveShareablePatientId,
+  fromShareablePatientId,
+  isShareablePatientId,
+} from './patient-id-format';
 
 let logger: Logger;
+let patientSecretKey: Uint8Array | null = null;
+
+const ensurePatientSecretKey = (): Uint8Array => {
+  if (patientSecretKey === null) {
+    throw new Error('Patient secret key has not been configured. Please build a wallet first.');
+  }
+  return patientSecretKey;
+};
 
 /**
  * This seed gives access to tokens minted in the genesis block of a local development node - only
@@ -33,17 +47,134 @@ const GENESIS_MINT_WALLET_SEED = '0000000000000000000000000000000000000000000000
 
 const DEPLOY_OR_JOIN_QUESTION = `
 You can do one of the following:
-  1. Deploy a new counter contract
-  2. Join an existing counter contract
+  1. Deploy a new patient-data contract
+  2. Join an existing patient-data contract
   3. Exit
 Which would you like to do? `;
 
 const MAIN_LOOP_QUESTION = `
 You can do one of the following:
-  1. Increment
-  2. Display current counter value
-  3. Exit
+  1. Register or update my medical data
+  2. Allowlist a delegate
+  3. Read medical data
+  4. Display my patient ID
+  5. Display contract summary
+  6. Exit
 Which would you like to do? `;
+
+const promptHexBytes = async (
+  rli: Interface,
+  question: string,
+  options: { expectedLength?: number; allowEmpty?: boolean } = {},
+): Promise<Uint8Array | null> => {
+  while (true) {
+    const answer = await rli.question(question);
+    if (options.allowEmpty === true && answer.trim() === '') {
+      return null;
+    }
+    try {
+      return api.hexToBytes(answer, options.expectedLength ?? 32);
+    } catch (error) {
+      if (error instanceof Error) {
+        logger.error(error.message);
+      } else {
+        logger.error(`Invalid hex input: ${String(error)}`);
+      }
+    }
+  }
+};
+
+const promptSecretKey = async (rli: Interface, label: string): Promise<Uint8Array> => {
+  return (await promptHexBytes(rli, `${label} (64 hex chars, no 0x prefix): `, { expectedLength: 32 }))!;
+};
+
+const parsePatientIdInput = (input: string): Uint8Array => {
+  const trimmed = input.trim();
+  if (trimmed === '') {
+    throw new Error('Patient ID cannot be empty.');
+  }
+  if (isShareablePatientId(trimmed)) {
+    return fromShareablePatientId(trimmed);
+  }
+  return api.hexToBytes(trimmed, 32);
+};
+
+const promptPatientIdForRead = async (
+  rli: Interface,
+  viewerSecret: Uint8Array,
+): Promise<{ patientId: Uint8Array; patientIdHex: string }> => {
+  const defaultPatientId = api.derivePatientIdFromSecret(viewerSecret);
+  const defaultPatientIdHex = api.derivePatientIdHexFromSecret(viewerSecret);
+  const defaultShareable = deriveShareablePatientId(defaultPatientId);
+  while (true) {
+    const answer = await rli.question(
+      'Enter the patient ID to read (hex or pt1-* format), press Enter to use your own ID, or type "secret" to derive from a shared secret key: ',
+    );
+    const trimmed = answer.trim();
+    if (trimmed === '') {
+      logger.info(`Using your own patient ID: ${defaultShareable.shareable}`);
+      return { patientId: defaultPatientId, patientIdHex: defaultPatientIdHex };
+    }
+    if (trimmed.toLowerCase() === 'secret') {
+      const sharedSecret = await promptSecretKey(rli, 'Enter the patient secret key you received');
+      const patientId = api.derivePatientIdFromSecret(sharedSecret);
+      const patientIdHex = api.derivePatientIdHexFromSecret(sharedSecret);
+      const shareable = deriveShareablePatientId(patientId);
+      logger.info(`Derived patient ID: ${shareable.shareable} (${patientIdHex})`);
+      return { patientId, patientIdHex };
+    }
+    try {
+      const patientId = parsePatientIdInput(trimmed);
+      const shareable = deriveShareablePatientId(patientId);
+      logger.info(`Using patient ID: ${shareable.shareable}`);
+      return { patientId, patientIdHex: Buffer.from(patientId).toString('hex') };
+    } catch (error) {
+      if (error instanceof Error) {
+        logger.error(error.message);
+      } else {
+        logger.error(`Invalid patient ID input: ${String(error)}`);
+      }
+    }
+  }
+};
+
+const promptNonEmptyString = async (rli: Interface, question: string): Promise<string> => {
+  while (true) {
+    const answer = await rli.question(question);
+    if (answer.trim() !== '') {
+      return answer.trim();
+    }
+    logger.error('Value cannot be empty. Please try again.');
+  }
+};
+
+const promptIntegerInRange = async (
+  rli: Interface,
+  question: string,
+  min: number,
+  max: number,
+): Promise<bigint> => {
+  while (true) {
+    const answer = await rli.question(question);
+    const value = Number(answer);
+    if (!Number.isFinite(value) || !Number.isInteger(value)) {
+      logger.error('Please enter a valid integer value.');
+      continue;
+    }
+    if (value < min || value > max) {
+      logger.error(`Value must be between ${min} and ${max}.`);
+      continue;
+    }
+    return BigInt(value);
+  }
+};
+
+const promptBirthday = async (rli: Interface): Promise<api.BirthdayInput> => {
+  const year = await promptIntegerInRange(rli, 'Enter birth year (1900-2200): ', 1900, 2200);
+  const month = await promptIntegerInRange(rli, 'Enter birth month (1-12): ', 1, 12);
+  const day = await promptIntegerInRange(rli, 'Enter birth day (1-31): ', 1, 31);
+  return { year, month, day };
+};
 
 const join = async (providers: CounterProviders, rli: Interface): Promise<DeployedCounterContract> => {
   const contractAddress = await rli.question('What is the contract address (in hex)? ');
@@ -55,7 +186,7 @@ const deployOrJoin = async (providers: CounterProviders, rli: Interface): Promis
     const choice = await rli.question(DEPLOY_OR_JOIN_QUESTION);
     switch (choice) {
       case '1':
-        return await api.deploy(providers, { privateCounter: 0 });
+        return await api.deploy(providers);
       case '2':
         return await join(providers, rli);
       case '3':
@@ -67,6 +198,73 @@ const deployOrJoin = async (providers: CounterProviders, rli: Interface): Promis
   }
 };
 
+const handleWriteMedicalData = async (counterContract: DeployedCounterContract, rli: Interface) => {
+  const secretKey = ensurePatientSecretKey();
+  const name = await promptNonEmptyString(rli, 'Enter the patient name to store: ');
+  const birthday = await promptBirthday(rli);
+  const { patientId } = await api.writeMedicalRecord(counterContract, secretKey, { name, birthday });
+  const shareable = deriveShareablePatientId(api.derivePatientIdFromSecret(secretKey));
+  logger.info(`Medical record stored for patient ID: ${patientId}`);
+  logger.info(`Share this patient ID with delegates: ${shareable.shareable}`);
+};
+
+const handleAllowlistDelegate = async (counterContract: DeployedCounterContract, rli: Interface) => {
+  const ownerSecret = ensurePatientSecretKey();
+  let delegateId: Uint8Array | null = null;
+  let delegateShareable: ReturnType<typeof deriveShareablePatientId> | null = null;
+  while (delegateId === null) {
+    const delegateAnswer = await rli.question(
+      'Enter the delegate patient ID (hex or pt1-* format), or type "secret" to derive it from their secret key: ',
+    );
+    const trimmed = delegateAnswer.trim();
+    if (trimmed === '' || trimmed.toLowerCase() === 'secret') {
+      const delegateSecret = await promptSecretKey(rli, 'Enter the delegate secret key');
+      delegateId = api.derivePatientIdFromSecret(delegateSecret);
+      delegateShareable = deriveShareablePatientId(delegateId);
+      logger.info(
+        `Derived delegate patient ID: ${delegateShareable.shareable} (${api.derivePatientIdHexFromSecret(delegateSecret)})`,
+      );
+      break;
+    }
+    try {
+      delegateId = parsePatientIdInput(trimmed);
+      delegateShareable = deriveShareablePatientId(delegateId);
+      logger.info(`Using delegate patient ID: ${delegateShareable.shareable}`);
+    } catch (error) {
+      if (error instanceof Error) {
+        logger.error(error.message);
+      } else {
+        logger.error(`Invalid delegate patient ID input: ${String(error)}`);
+      }
+    }
+  }
+  await api.allowlistDelegate(counterContract, ownerSecret, delegateId);
+  const shareable = delegateShareable ?? deriveShareablePatientId(delegateId);
+  logger.info(`Delegate ${Buffer.from(delegateId).toString('hex')} successfully added.`);
+  logger.info(`Delegate shareable ID: ${shareable.shareable}`);
+};
+
+const handleReadMedicalData = async (counterContract: DeployedCounterContract, rli: Interface) => {
+  const viewerSecret = ensurePatientSecretKey();
+  const { patientId, patientIdHex } = await promptPatientIdForRead(rli, viewerSecret);
+  const { medicalData } = await api.readMedicalRecord(counterContract, viewerSecret, patientId);
+  const shareable = deriveShareablePatientId(patientId);
+  logger.info(`Medical data for patient ${shareable.shareable} (${patientIdHex}):`);
+  logger.info(`  Name     : ${medicalData.name}`);
+  logger.info(
+    `  Birthday : ${medicalData.birthday.year.toString()}-${medicalData.birthday.month.toString().padStart(2, '0')}-${medicalData.birthday.day.toString().padStart(2, '0')}`,
+  );
+};
+
+const handleDisplayMyPatientId = () => {
+  const secretKey = ensurePatientSecretKey();
+  const patientId = api.derivePatientIdFromSecret(secretKey);
+  const shareable = deriveShareablePatientId(patientId);
+  logger.info('Your patient identifiers:');
+  logger.info(`  Shareable : ${shareable.shareable}`);
+  logger.info(`  Hex       : ${shareable.hex}`);
+};
+
 const mainLoop = async (providers: CounterProviders, rli: Interface): Promise<void> => {
   const counterContract = await deployOrJoin(providers, rli);
   if (counterContract === null) {
@@ -76,12 +274,21 @@ const mainLoop = async (providers: CounterProviders, rli: Interface): Promise<vo
     const choice = await rli.question(MAIN_LOOP_QUESTION);
     switch (choice) {
       case '1':
-        await api.increment(counterContract);
+        await handleWriteMedicalData(counterContract, rli);
         break;
       case '2':
-        await api.displayCounterValue(providers, counterContract);
+        await handleAllowlistDelegate(counterContract, rli);
         break;
       case '3':
+        await handleReadMedicalData(counterContract, rli);
+        break;
+      case '4':
+        handleDisplayMyPatientId();
+        break;
+      case '5':
+        await api.displayLedgerSummary(providers, counterContract);
+        break;
+      case '6':
         logger.info('Exiting...');
         return;
       default:
@@ -91,8 +298,10 @@ const mainLoop = async (providers: CounterProviders, rli: Interface): Promise<vo
 };
 
 const buildWalletFromSeed = async (config: Config, rli: Interface): Promise<Wallet & Resource> => {
-  const seed = await rli.question('Enter your wallet seed: ');
-  return await api.buildWalletAndWaitForFunds(config, seed, '');
+  const seedBytes = await promptSecretKey(rli, 'Enter your wallet seed');
+  patientSecretKey = seedBytes;
+  const seedHex = Buffer.from(seedBytes).toString('hex');
+  return await api.buildWalletAndWaitForFunds(config, seedHex, '');
 };
 
 const WALLET_LOOP_QUESTION = `
@@ -104,16 +313,23 @@ Which would you like to do? `;
 
 const buildWallet = async (config: Config, rli: Interface): Promise<(Wallet & Resource) | null> => {
   if (config instanceof StandaloneConfig) {
+    patientSecretKey = api.hexToBytes(GENESIS_MINT_WALLET_SEED);
     return await api.buildWalletAndWaitForFunds(config, GENESIS_MINT_WALLET_SEED, '');
   }
   while (true) {
     const choice = await rli.question(WALLET_LOOP_QUESTION);
     switch (choice) {
       case '1':
-        return await api.buildFreshWallet(config);
+        patientSecretKey = api.randomBytes(32);
+        return await api.buildWalletAndWaitForFunds(
+          config,
+          Buffer.from(patientSecretKey).toString('hex'),
+          '',
+        );
       case '2':
         return await buildWalletFromSeed(config, rli);
       case '3':
+        patientSecretKey = null;
         logger.info('Exiting...');
         return null;
       default:

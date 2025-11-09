@@ -47,20 +47,36 @@ describe('API', () => {
     await testEnvironment.shutdown();
   });
 
-  it('should deploy the contract and increment the counter [@slow]', async () => {
-    const counterContract = await api.deploy(providers, { privateCounter: 0 });
+  it('should deploy the contract and manage patient data [@slow]', async () => {
+    const counterContract = await api.deploy(providers);
     expect(counterContract).not.toBeNull();
 
-    const counter = await api.displayCounterValue(providers, counterContract);
-    expect(counter.counterValue).toEqual(BigInt(0));
+    const initialSummary = await api.displayLedgerSummary(providers, counterContract);
+    expect(initialSummary.summary?.patientCount ?? 0n).toEqual(0n);
+
+    const aliceSecret = api.hexToBytes('11'.repeat(32));
+    const doctorSecret = api.hexToBytes('22'.repeat(32));
+    const aliceId = api.derivePatientIdFromSecret(aliceSecret);
+    const doctorId = api.derivePatientIdFromSecret(doctorSecret);
 
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    const response = await api.increment(counterContract);
-    expect(response.txHash).toMatch(/[0-9a-f]{64}/);
-    expect(response.blockHeight).toBeGreaterThan(BigInt(0));
+    const writeResponse = await api.writeMedicalRecord(counterContract, aliceSecret, {
+      name: 'Alice A.',
+      birthday: { year: 1990n, month: 5n, day: 20n },
+    });
+    expect(writeResponse.txData.txHash).toMatch(/[0-9a-f]{64}/);
 
-    const counterAfter = await api.displayCounterValue(providers, counterContract);
-    expect(counterAfter.counterValue).toEqual(BigInt(1));
-    expect(counterAfter.contractAddress).toEqual(counter.contractAddress);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const allowlistResponse = await api.allowlistDelegate(counterContract, aliceSecret, doctorId);
+    expect(allowlistResponse.txHash).toMatch(/[0-9a-f]{64}/);
+
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const readResponse = await api.readMedicalRecord(counterContract, doctorSecret, aliceId);
+    expect(readResponse.medicalData.name).toEqual('Alice A.');
+    expect(readResponse.medicalData.birthday).toEqual({ year: 1990n, month: 5n, day: 20n });
+
+    const summaryAfter = await api.displayLedgerSummary(providers, counterContract);
+    expect(summaryAfter.summary?.patientCount).toBeGreaterThanOrEqual(1n);
+    expect(summaryAfter.summary?.allowlistCount).toBeGreaterThanOrEqual(1n);
   });
 });
