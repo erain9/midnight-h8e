@@ -16,3 +16,9 @@
 export * as Counter from "./managed/counter/contract/index.cjs";
 export * from "./witnesses";
 export { derivePatientId } from "./patient-id";
+export {
+  computeMedicalRecordCommitment,
+  generateMedicalDataNonce,
+  type MedicalRecordInput,
+  type BirthdayInput
+} from "./commitments";

@@ -83,17 +83,6 @@ export const derivePatientIdFromSecret = (secretKey: Uint8Array): Uint8Array => 
 
 export const derivePatientIdHexFromSecret = (secretKey: Uint8Array): string => toHex(derivePatientId(secretKey));
 
-export type BirthdayInput = {
-  year: bigint;
-  month: bigint;
-  day: bigint;
-};
-
-export type MedicalRecordInput = {
-  name: string;
-  birthday: BirthdayInput;
-};
-
 export type LedgerSummary = {
   contractAddress: string;
   round: bigint;
@@ -116,9 +105,9 @@ export const getContractLedgerSummary = async (
     if (contractState == null) return null;
     const ledgerState = Counter.ledger(contractState.data);
     return {
-      contractAddress,
+      contractAddress: String(contractAddress),
       round: ledgerState.round,
-      patientCount: ledgerState.patientMedicalData.size(),
+      patientCount: ledgerState.patientMedicalCommitments.size(),
       allowlistCount: ledgerState.patientAllowlists.size(),
     };
   });
@@ -162,18 +151,13 @@ export const deploy = async (
   return counterContract;
 };
 
-export type MedicalRecord = {
-  name: string;
-  birthday: BirthdayInput;
-};
-
-export const writeMedicalRecord = async (
+export const writeMedicalCommitment = async (
   counterContract: DeployedCounterContract,
   secretKey: Uint8Array,
-  payload: MedicalRecordInput,
+  commitment: Uint8Array,
 ): Promise<{ txData: FinalizedTxData; patientId: string }> => {
-  logger.info('Submitting medical record update...');
-  const result = await withPatientSecretKey(secretKey, async () => await counterContract.callTx.write(payload.name, payload.birthday));
+  logger.info('Submitting medical record commitment update...');
+  const result = await withPatientSecretKey(secretKey, async () => await counterContract.callTx.write(commitment));
   logger.info(`Transaction ${result.public.txId} added in block ${result.public.blockHeight}`);
   const patientId = derivePatientIdHexFromSecret(secretKey);
   logger.info(`Record stored for patientId=${patientId}`);
@@ -191,15 +175,15 @@ export const allowlistDelegate = async (
   return result.public;
 };
 
-export const readMedicalRecord = async (
+export const readMedicalCommitment = async (
   counterContract: DeployedCounterContract,
   viewerSecretKey: Uint8Array,
   patientId: Uint8Array,
-): Promise<{ txData: FinalizedTxData; medicalData: MedicalRecord }> => {
+): Promise<{ txData: FinalizedTxData; commitment: Uint8Array }> => {
   logger.info(`Reading medical record for patientId=${toHex(patientId)}...`);
   const result = await withPatientSecretKey(viewerSecretKey, async () => await counterContract.callTx.read(patientId));
   logger.info(`Transaction ${result.public.txId} added in block ${result.public.blockHeight}`);
-  return { txData: result.public, medicalData: result.private.result };
+  return { txData: result.public, commitment: result.private.result };
 };
 
 export const displayLedgerSummary = async (

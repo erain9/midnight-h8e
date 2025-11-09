@@ -24,6 +24,14 @@ import { type CounterProviders, type DeployedCounterContract } from './common-ty
 import { type Config, StandaloneConfig } from './config';
 import * as api from './api';
 import {
+  computeMedicalRecordCommitment,
+  generateMedicalDataNonce,
+  type MedicalRecordInput,
+  type BirthdayInput
+} from '@midnight-ntwrk/counter-contract';
+import { savePatientRecord, loadPatientRecord } from './patient-data-store';
+import { toHex } from '@midnight-ntwrk/midnight-js-utils';
+import {
   deriveShareablePatientId,
   fromShareablePatientId,
   isShareablePatientId,
@@ -169,7 +177,7 @@ const promptIntegerInRange = async (
   }
 };
 
-const promptBirthday = async (rli: Interface): Promise<api.BirthdayInput> => {
+const promptBirthday = async (rli: Interface): Promise<BirthdayInput> => {
   const year = await promptIntegerInRange(rli, 'Enter birth year (1900-2200): ', 1900, 2200);
   const month = await promptIntegerInRange(rli, 'Enter birth month (1-12): ', 1, 12);
   const day = await promptIntegerInRange(rli, 'Enter birth day (1-31): ', 1, 31);
@@ -200,12 +208,23 @@ const deployOrJoin = async (providers: CounterProviders, rli: Interface): Promis
 
 const handleWriteMedicalData = async (counterContract: DeployedCounterContract, rli: Interface) => {
   const secretKey = ensurePatientSecretKey();
-  const name = await promptNonEmptyString(rli, 'Enter the patient name to store: ');
+  const patientIdBytes = api.derivePatientIdFromSecret(secretKey);
+  const patientIdHex = api.derivePatientIdHexFromSecret(secretKey);
+  const shareable = deriveShareablePatientId(patientIdBytes);
+  const name = await promptNonEmptyString(rli, 'Enter the patient name to store (kept locally): ');
   const birthday = await promptBirthday(rli);
-  const { patientId } = await api.writeMedicalRecord(counterContract, secretKey, { name, birthday });
-  const shareable = deriveShareablePatientId(api.derivePatientIdFromSecret(secretKey));
-  logger.info(`Medical record stored for patient ID: ${patientId}`);
+  const record: MedicalRecordInput = { name, birthday };
+  const nonce = generateMedicalDataNonce();
+  const commitment = computeMedicalRecordCommitment(record, nonce);
+  const { txData } = await api.writeMedicalCommitment(counterContract, secretKey, commitment);
+  await savePatientRecord(patientIdHex, {
+    record,
+    commitmentHex: toHex(commitment),
+    nonceHex: toHex(nonce),
+  });
+  logger.info(`Medical record commitment stored in tx ${txData.txHash} for patient ID: ${shareable.shareable}`);
   logger.info(`Share this patient ID with delegates: ${shareable.shareable}`);
+  logger.info('Full record saved locally for future verification.');
 };
 
 const handleAllowlistDelegate = async (counterContract: DeployedCounterContract, rli: Interface) => {
@@ -244,16 +263,60 @@ const handleAllowlistDelegate = async (counterContract: DeployedCounterContract,
   logger.info(`Delegate shareable ID: ${shareable.shareable}`);
 };
 
+const bufferEquals = (a: Uint8Array, b: Uint8Array): boolean => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+};
+
+const isUnauthorizedReadError = (error: unknown): boolean => {
+  if (!(error instanceof Error) || error.message === undefined) {
+    return false;
+  }
+  return error.message.includes('Caller is not authorized to read medical data');
+};
+
 const handleReadMedicalData = async (counterContract: DeployedCounterContract, rli: Interface) => {
   const viewerSecret = ensurePatientSecretKey();
   const { patientId, patientIdHex } = await promptPatientIdForRead(rli, viewerSecret);
-  const { medicalData } = await api.readMedicalRecord(counterContract, viewerSecret, patientId);
+  let commitmentResult;
+  try {
+    commitmentResult = await api.readMedicalCommitment(counterContract, viewerSecret, patientId);
+  } catch (error) {
+    if (isUnauthorizedReadError(error)) {
+      logger.warn('You are not authorized to read that patient data. Ask the owner to allowlist you.');
+      return;
+    }
+    throw error;
+  }
+
+  const { commitment } = commitmentResult;
   const shareable = deriveShareablePatientId(patientId);
-  logger.info(`Medical data for patient ${shareable.shareable} (${patientIdHex}):`);
-  logger.info(`  Name     : ${medicalData.name}`);
+  const commitmentHex = toHex(commitment);
+  logger.info(`Ledger commitment for patient ${shareable.shareable} (${patientIdHex}): ${commitmentHex}`);
+
+  const localRecord = await loadPatientRecord(patientIdHex);
+  if (localRecord === undefined) {
+    logger.warn('No local record found for this patient. Request the encrypted data from the owner.');
+    return;
+  }
+
+  const storedCommitment = api.hexToBytes(localRecord.commitmentHex, 32);
+  if (!bufferEquals(storedCommitment, commitment)) {
+    logger.error('Local record does not match the on-chain commitment! Refuse to trust this data.');
+    return;
+  }
+
+  logger.info('Local record matches the on-chain commitment. Displaying decrypted data:');
+  logger.info(`  Name     : ${localRecord.record.name}`);
   logger.info(
-    `  Birthday : ${medicalData.birthday.year.toString()}-${medicalData.birthday.month.toString().padStart(2, '0')}-${medicalData.birthday.day.toString().padStart(2, '0')}`,
+    `  Birthday : ${localRecord.record.birthday.year.toString()}-${localRecord.record.birthday.month
+      .toString()
+      .padStart(2, '0')}-${localRecord.record.birthday.day.toString().padStart(2, '0')}`,
   );
+  logger.info(`  Stored nonce: ${localRecord.nonceHex}`);
 };
 
 const handleDisplayMyPatientId = () => {

@@ -30,17 +30,6 @@ import {
   witnesses
 } from "../witnesses.js";
 
-export type BirthdayInput = {
-  year: bigint;
-  month: bigint;
-  day: bigint;
-};
-
-export type MedicalData = {
-  name: string;
-  birthday: BirthdayInput;
-};
-
 // This is over-kill for such a simple contract, but the same pattern can be used to test more
 // complex contracts.
 export class CounterSimulator {
@@ -73,16 +62,11 @@ export class CounterSimulator {
     return this.circuitContext.currentPrivateState;
   }
 
-  public write(
-    secretKey: Uint8Array,
-    name: string,
-    birthday: BirthdayInput
-  ): Ledger {
+  public write(secretKey: Uint8Array, commitment: Uint8Array): Ledger {
     setStaticPatientSecretKey(secretKey);
     const result = this.contract.impureCircuits.write(
       this.circuitContext,
-      name,
-      birthday
+      commitment
     );
     this.circuitContext = result.context;
     return ledger(this.circuitContext.transactionContext.state);
@@ -104,7 +88,7 @@ export class CounterSimulator {
   public read(
     secretKey: Uint8Array,
     patientId: Uint8Array
-  ): MedicalData {
+  ): Uint8Array {
     setStaticPatientSecretKey(secretKey);
     const result = this.contract.impureCircuits.read(
       this.circuitContext,

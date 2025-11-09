@@ -22,6 +22,11 @@ import { currentDir } from '../config';
 import { createLogger } from '../logger-utils';
 import { TestEnvironment } from './commons';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import {
+  computeMedicalRecordCommitment,
+  generateMedicalDataNonce,
+  type MedicalRecordInput
+} from '@midnight-ntwrk/counter-contract';
 
 const logDir = path.resolve(currentDir, '..', 'logs', 'tests', `${new Date().toISOString()}.log`);
 const logger = await createLogger(logDir);
@@ -59,11 +64,15 @@ describe('API', () => {
     const aliceId = api.derivePatientIdFromSecret(aliceSecret);
     const doctorId = api.derivePatientIdFromSecret(doctorSecret);
 
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    const writeResponse = await api.writeMedicalRecord(counterContract, aliceSecret, {
+    const record: MedicalRecordInput = {
       name: 'Alice A.',
       birthday: { year: 1990n, month: 5n, day: 20n },
-    });
+    };
+    const nonce = generateMedicalDataNonce();
+    const commitment = computeMedicalRecordCommitment(record, nonce);
+
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const writeResponse = await api.writeMedicalCommitment(counterContract, aliceSecret, commitment);
     expect(writeResponse.txData.txHash).toMatch(/[0-9a-f]{64}/);
 
     await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -71,9 +80,8 @@ describe('API', () => {
     expect(allowlistResponse.txHash).toMatch(/[0-9a-f]{64}/);
 
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    const readResponse = await api.readMedicalRecord(counterContract, doctorSecret, aliceId);
-    expect(readResponse.medicalData.name).toEqual('Alice A.');
-    expect(readResponse.medicalData.birthday).toEqual({ year: 1990n, month: 5n, day: 20n });
+    const readResponse = await api.readMedicalCommitment(counterContract, doctorSecret, aliceId);
+    expect(Array.from(readResponse.commitment)).toEqual(Array.from(commitment));
 
     const summaryAfter = await api.displayLedgerSummary(providers, counterContract);
     expect(summaryAfter.summary?.patientCount).toBeGreaterThanOrEqual(1n);
