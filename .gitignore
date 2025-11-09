@@ -58,5 +58,12 @@ jspm_packages/
 *.sln
 
 # Compact
-managed/\n# Local data stores\n/counter-cli/logs\n/counter-cli/midnight-level-db
-\n# Generated files\n/contract/src/managed
+managed/
+
+# Local data stores
+/counter-cli/logs
+/counter-cli/midnight-level-db
+/counter-cli/patient-data-store.json
+
+# Generated files
+/contract/src/managed/
