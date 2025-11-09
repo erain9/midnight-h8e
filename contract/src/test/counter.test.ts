@@ -13,35 +13,101 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { CounterSimulator } from "./counter-simulator.js";
+import {
+  CounterSimulator,
+  type MedicalData
+} from "./counter-simulator.js";
 import {
   NetworkId,
   setNetworkId
 } from "@midnight-ntwrk/midnight-js-network-id";
 import { describe, it, expect } from "vitest";
+import { derivePatientId } from "../patient-id.js";
 
 setNetworkId(NetworkId.Undeployed);
 
-describe("Counter smart contract", () => {
+const hexToBytes = (hex: string): Uint8Array => {
+  if (hex.length % 2 !== 0) {
+    throw new Error("Hex string must have an even number of characters.");
+  }
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < hex.length; i += 2) {
+    bytes[i / 2] = parseInt(hex.slice(i, i + 2), 16);
+  }
+  return bytes;
+};
+
+const aliceSecret = hexToBytes("11".repeat(32));
+const doctorSecret = hexToBytes("22".repeat(32));
+const mallorySecret = hexToBytes("33".repeat(32));
+
+const aliceBirthday = {
+  year: 1990n,
+  month: 5n,
+  day: 20n
+};
+
+describe("Patient data smart contract", () => {
   it("generates initial ledger state deterministically", () => {
     const simulator0 = new CounterSimulator();
     const simulator1 = new CounterSimulator();
-    expect(simulator0.getLedger()).toEqual(simulator1.getLedger());
+    const ledger0 = simulator0.getLedger();
+    const ledger1 = simulator1.getLedger();
+    expect(ledger0.round).toEqual(ledger1.round);
+    expect(ledger0.patientMedicalData.isEmpty()).toEqual(
+      ledger1.patientMedicalData.isEmpty()
+    );
+    expect(ledger0.patientAllowlists.isEmpty()).toEqual(
+      ledger1.patientAllowlists.isEmpty()
+    );
   });
 
-  it("properly initializes ledger state and private state", () => {
+  it("starts with empty patient datasets", () => {
     const simulator = new CounterSimulator();
     const initialLedgerState = simulator.getLedger();
     expect(initialLedgerState.round).toEqual(0n);
-    const initialPrivateState = simulator.getPrivateState();
-    expect(initialPrivateState).toEqual({ privateCounter: 0 });
+    expect(initialLedgerState.patientMedicalData.isEmpty()).toBe(true);
+    expect(initialLedgerState.patientAllowlists.isEmpty()).toBe(true);
+    expect(simulator.getPrivateState()).toEqual({});
   });
 
-  it("increments the counter correctly", () => {
+  it("allows a patient to write and read their medical data", () => {
     const simulator = new CounterSimulator();
-    const nextLedgerState = simulator.increment();
-    expect(nextLedgerState.round).toEqual(1n);
-    const nextPrivateState = simulator.getPrivateState();
-    expect(nextPrivateState).toEqual({ privateCounter: 0 });
+    const ledgerAfterWrite = simulator.write(
+      aliceSecret,
+      "Alice A.",
+      aliceBirthday
+    );
+    expect(ledgerAfterWrite.round).toEqual(1n);
+    expect(ledgerAfterWrite.patientMedicalData.size()).toEqual(1n);
+    const aliceId = derivePatientId(aliceSecret);
+    const medicalData = simulator.read(aliceSecret, aliceId);
+    expect(medicalData).toEqual<MedicalData>({
+      name: "Alice A.",
+      birthday: aliceBirthday
+    });
+  });
+
+  it("enforces allowlist based sharing", () => {
+    const simulator = new CounterSimulator();
+    simulator.write(aliceSecret, "Alice A.", aliceBirthday);
+    const aliceId = derivePatientId(aliceSecret);
+    const doctorId = derivePatientId(doctorSecret);
+
+    const ledgerAfterAllowlist = simulator.allowlist(aliceSecret, doctorId);
+    expect(ledgerAfterAllowlist.round).toEqual(2n);
+    expect(
+      ledgerAfterAllowlist.patientAllowlists
+        .lookup(aliceId)
+        .member(doctorId)
+    ).toBe(true);
+
+    const doctorView = simulator.read(doctorSecret, aliceId);
+    expect(doctorView).toEqual<MedicalData>({
+      name: "Alice A.",
+      birthday: aliceBirthday
+    });
+
+    expect(() => simulator.read(mallorySecret, aliceId)).toThrow();
   });
 });

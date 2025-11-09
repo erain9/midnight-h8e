@@ -24,7 +24,22 @@ import {
   type Ledger,
   ledger
 } from "../managed/counter/contract/index.cjs";
-import { type CounterPrivateState, witnesses } from "../witnesses.js";
+import {
+  type CounterPrivateState,
+  setStaticPatientSecretKey,
+  witnesses
+} from "../witnesses.js";
+
+export type BirthdayInput = {
+  year: bigint;
+  month: bigint;
+  day: bigint;
+};
+
+export type MedicalData = {
+  name: string;
+  birthday: BirthdayInput;
+};
 
 // This is over-kill for such a simple contract, but the same pattern can be used to test more
 // complex contracts.
@@ -38,9 +53,7 @@ export class CounterSimulator {
       currentPrivateState,
       currentContractState,
       currentZswapLocalState
-    } = this.contract.initialState(
-      constructorContext({ privateCounter: 0 }, "0".repeat(64))
-    );
+    } = this.contract.initialState(constructorContext({}, "0".repeat(64)));
     this.circuitContext = {
       currentPrivateState,
       currentZswapLocalState,
@@ -60,11 +73,44 @@ export class CounterSimulator {
     return this.circuitContext.currentPrivateState;
   }
 
-  public increment(): Ledger {
-    // Update the current context to be the result of executing the circuit.
-    this.circuitContext = this.contract.impureCircuits.increment(
-      this.circuitContext
-    ).context;
+  public write(
+    secretKey: Uint8Array,
+    name: string,
+    birthday: BirthdayInput
+  ): Ledger {
+    setStaticPatientSecretKey(secretKey);
+    const result = this.contract.impureCircuits.write(
+      this.circuitContext,
+      name,
+      birthday
+    );
+    this.circuitContext = result.context;
     return ledger(this.circuitContext.transactionContext.state);
+  }
+
+  public allowlist(
+    ownerSecretKey: Uint8Array,
+    delegateId: Uint8Array
+  ): Ledger {
+    setStaticPatientSecretKey(ownerSecretKey);
+    const result = this.contract.impureCircuits.allowlist(
+      this.circuitContext,
+      delegateId
+    );
+    this.circuitContext = result.context;
+    return ledger(this.circuitContext.transactionContext.state);
+  }
+
+  public read(
+    secretKey: Uint8Array,
+    patientId: Uint8Array
+  ): MedicalData {
+    setStaticPatientSecretKey(secretKey);
+    const result = this.contract.impureCircuits.read(
+      this.circuitContext,
+      patientId
+    );
+    this.circuitContext = result.context;
+    return result.result;
   }
 }

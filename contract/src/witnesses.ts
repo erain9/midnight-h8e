@@ -13,9 +13,36 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// This is how we type an empty object.
-export type CounterPrivateState = {
-  privateCounter: number;
+import type { Witnesses as ContractWitnesses } from "./managed/counter/contract/index.cjs";
+
+export type CounterPrivateState = Record<string, never>;
+
+export type PatientSecretKeyProvider = () => Uint8Array;
+
+let patientSecretKeyProvider: PatientSecretKeyProvider | null = null;
+
+const ensureSecretKeyProvider = (): PatientSecretKeyProvider => {
+  if (patientSecretKeyProvider === null) {
+    throw new Error(
+      "Patient secret key provider has not been configured for the witness."
+    );
+  }
+  return patientSecretKeyProvider;
 };
 
-export const witnesses = {};
+export const configurePatientSecretKeyProvider = (
+  provider: PatientSecretKeyProvider
+) => {
+  patientSecretKeyProvider = provider;
+};
+
+export const setStaticPatientSecretKey = (secretKey: Uint8Array) => {
+  configurePatientSecretKeyProvider(() => secretKey);
+};
+
+export const witnesses: ContractWitnesses<CounterPrivateState> = {
+  patientSecretKey(context) {
+    const secretKey = ensureSecretKeyProvider()();
+    return [context.privateState, secretKey];
+  }
+};

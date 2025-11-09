@@ -17,10 +17,89 @@ pragma language_version >= 0.16 && <= 0.18;
 
 import CompactStandardLibrary;
 
-// public state
+struct Birthday {
+  year: Uint<16>;
+  month: Uint<8>;
+  day: Uint<8>;
+}
+
+struct MedicalData {
+  name: Opaque<"string">;
+  birthday: Birthday;
+}
+
 export ledger round: Counter;
 
-// transition function changing public state
-export circuit increment(): [] {
+export ledger patientMedicalData: Map<Bytes<32>, MedicalData>;
+
+export ledger patientAllowlists: Map<Bytes<32>, Set<Bytes<32>>>;
+
+witness patientSecretKey(): Bytes<32>;
+
+circuit patientIdDomain(): Bytes<32> {
+  return pad(32, "midnight:playground:patient:v1");
+}
+
+circuit derivePatientId(secretKey: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([patientIdDomain(), secretKey]);
+}
+
+circuit ensureAllowlist(ownerId: Bytes<32>): [] {
+  const publicOwnerId = disclose(ownerId);
+  if (!patientAllowlists.member(publicOwnerId)) {
+    patientAllowlists.insert(publicOwnerId, default<Set<Bytes<32>>>);
+  }
+}
+
+circuit hasSharedAccess(patientId: Bytes<32>, viewerId: Bytes<32>): Boolean {
+  const publicPatientId = disclose(patientId);
+  const publicViewerId = disclose(viewerId);
+  if (!patientAllowlists.member(publicPatientId)) {
+    return false;
+  }
+  return patientAllowlists.lookup(publicPatientId).member(publicViewerId);
+}
+
+circuit assertValidBirthday(birthday: Birthday): [] {
+  assert(birthday.month >= 1 && birthday.month <= 12,
+         "Birthday month must be between 1 and 12");
+  assert(birthday.day >= 1 && birthday.day <= 31,
+         "Birthday day must be between 1 and 31");
+  assert(birthday.year >= 1900,
+         "Birthday year must be greater than or equal to 1900");
+}
+
+export circuit write(name: Opaque<"string">, birthday: Birthday): [] {
+  assertValidBirthday(birthday);
+  const callerSecret = patientSecretKey();
+  const patientId = disclose(derivePatientId(callerSecret));
+  const medicalRecord =
+    MedicalData { name: disclose(name), birthday: disclose(birthday) };
+  patientMedicalData.insert(patientId, medicalRecord);
+  ensureAllowlist(patientId);
   round.increment(1);
+}
+
+export circuit allowlist(delegateId: Bytes<32>): [] {
+  const callerSecret = patientSecretKey();
+  const patientId = disclose(derivePatientId(callerSecret));
+  const authorizedDelegate = disclose(delegateId);
+  assert(patientMedicalData.member(patientId), "Patient record not initialized");
+  assert(authorizedDelegate != patientId, "Cannot allowlist yourself");
+  ensureAllowlist(patientId);
+  patientAllowlists.lookup(patientId).insert(authorizedDelegate);
+  round.increment(1);
+}
+
+export circuit read(patientId: Bytes<32>): MedicalData {
+  const requestedPatientId = disclose(patientId);
+  assert(patientMedicalData.member(requestedPatientId),
+         "Patient record not found");
+  const callerSecret = patientSecretKey();
+  const callerId = disclose(derivePatientId(callerSecret));
+  const isOwner = callerId == requestedPatientId;
+  const isAuthorized =
+    isOwner || hasSharedAccess(requestedPatientId, callerId);
+  assert(isAuthorized, "Caller is not authorized to read medical data");
+  return patientMedicalData.lookup(requestedPatientId);
 }
