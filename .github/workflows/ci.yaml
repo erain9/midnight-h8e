@@ -25,7 +25,7 @@ jobs:
           cache: 'npm'
 
       - name: Setup Compact compiler
-        uses: midnightntwrk/setup-compact-action@v1
+        uses: midnightntwrk/setup-compact-action@4130145456ad3f45934788dd4a65647eb283e658
         with:
           compact-version: '0.25.0'
 
@@ -45,7 +45,7 @@ jobs:
           cache: 'npm'
 
       - name: Setup Compact compiler
-        uses: midnightntwrk/setup-compact-action@v1
+        uses: midnightntwrk/setup-compact-action@4130145456ad3f45934788dd4a65647eb283e658
         with:
           compact-version: '0.25.0'
 
