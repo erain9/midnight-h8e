@@ -224,6 +224,27 @@ Next time you run the DApp:
 3. Choose option `2` to join existing contract
 4. Enter your saved contract address
 
+### Patient data storage (Firestore)
+
+The CLI keeps your plaintext medical records off-chain by writing them to Firestore alongside the
+on-chain commitments.
+
+1. Create a Firebase service account with Firestore read/write access.
+2. Export the credentials before running the CLI (or use a tool such as `direnv`):
+
+```bash
+export FIREBASE_PROJECT_ID=your-project-id
+export FIREBASE_CLIENT_EMAIL=firebase-adminsdk@example.iam.gserviceaccount.com
+export FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...your key...\n-----END PRIVATE KEY-----\n"
+```
+
+> **Tip:** keep the private key value quoted and replace real newlines with `\n` sequences when
+> storing it in environment variables.
+
+If the environment variables are not present, the CLI falls back to a local JSON file
+(`counter-cli/patient-data-store.json`). This is convenient for quick testing but should not be used
+for real deployments.
+
 ## Useful Links
 
 - [Testnet Faucet](https://midnight.network/test-faucet) - Get testnet funds

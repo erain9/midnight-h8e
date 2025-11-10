@@ -2,6 +2,7 @@ import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import type { MedicalRecordInput } from '@midnight-ntwrk/counter-contract';
 import { currentDir } from './config';
+import { getPatientFirestore } from './firestore';
 
 export type PatientRecordEntry = {
   patientId: string;
@@ -56,8 +57,17 @@ const fromPersistedEntry = (entry: PersistedPatientRecordEntry): PatientRecordEn
   },
 });
 
+const COLLECTION = 'patientRecords';
+const firestore = getPatientFirestore();
+
 const defaultStorePath =
   process.env.PATIENT_DATA_STORE ?? path.resolve(currentDir, '..', 'patient-data-store.json');
+
+if (!firestore && process.env.COUNTER_CLI_SUPPRESS_STORE_WARNING !== 'true') {
+  console.warn(
+    `[patient-data-store] FIREBASE_* env vars not set; storing plaintext data locally at ${defaultStorePath}`,
+  );
+}
 
 const readStore = async (storePath: string): Promise<Record<string, PersistedPatientRecordEntry>> => {
   try {
@@ -84,12 +94,16 @@ export const savePatientRecord = async (
   entry: Omit<PatientRecordEntry, 'patientId' | 'updatedAt'>,
   storePath: string = defaultStorePath,
 ) => {
-  const store = await readStore(storePath);
   const persisted = toPersistedEntry({
     patientId: patientIdHex,
     updatedAt: new Date().toISOString(),
     ...entry,
   });
+  if (firestore) {
+    await firestore.collection(COLLECTION).doc(patientIdHex).set(persisted, { merge: true });
+    return;
+  }
+  const store = await readStore(storePath);
   store[patientIdHex] = persisted;
   await writeStore(storePath, store);
 };
@@ -98,6 +112,13 @@ export const loadPatientRecord = async (
   patientIdHex: string,
   storePath: string = defaultStorePath,
 ): Promise<PatientRecordEntry | undefined> => {
+  if (firestore) {
+    const snapshot = await firestore.collection(COLLECTION).doc(patientIdHex).get();
+    if (!snapshot.exists) {
+      return undefined;
+    }
+    return fromPersistedEntry(snapshot.data() as PersistedPatientRecordEntry);
+  }
   const store = await readStore(storePath);
   const persisted = store[patientIdHex];
   return persisted === undefined ? undefined : fromPersistedEntry(persisted);

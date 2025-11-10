@@ -18,6 +18,8 @@
     "start-testnet-remote-ps": "npm run build && npm run testnet-remote-ps"
   },
   "dependencies": {
-    "@midnight-ntwrk/counter-contract": "*"
+    "@midnight-ntwrk/counter-contract": "*",
+    "dotenv": "^17.2.3",
+    "firebase-admin": "^12.4.0"
   }
 }
