@@ -20,6 +20,6 @@
   "dependencies": {
     "@midnight-ntwrk/counter-contract": "*",
     "dotenv": "^17.2.3",
-    "firebase-admin": "^12.4.0"
+    "firebase-admin": "^13.6.0"
   }
 }
