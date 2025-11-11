@@ -283,12 +283,42 @@ const initializeProviders = async (
   const { wallet, uris, coinPublicKey, encryptionPublicKey } = await connectToWallet(logger);
   onWalletConnected({ coinPublicKey, encryptionPublicKey });
 
+  // Use proxy URL when running locally to avoid CORS issues
+  // Always use proxy for localhost to avoid CORS issues with the proof server
+  const hostname = window.location.hostname;
+  const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0';
+  
+  // Force proxy URL for localhost, otherwise use wallet's prover server URI
+  let proofServerUri: string;
+  if (isLocalhost) {
+    proofServerUri = `${window.location.origin}/api/proof-server`;
+  } else {
+    proofServerUri = uris.proverServerUri;
+  }
+
+  logger.info({
+    hostname,
+    isLocalhost,
+    originalUri: uris.proverServerUri,
+    proofServerUri,
+    origin: window.location.origin,
+    locationHref: window.location.href,
+  }, 'Proof server configuration');
+  
+  console.log('🔧 Proof Server Config:', {
+    hostname,
+    isLocalhost,
+    'Using Proxy': isLocalhost,
+    'Original URI': uris.proverServerUri,
+    'Final URI': proofServerUri,
+  });
+
   return {
     privateStateProvider: levelPrivateStateProvider({
       privateStateStoreName: 'patient-private-state',
     }),
     zkConfigProvider: new FetchZkConfigProvider<CounterCircuitKeys>(window.location.origin, fetch.bind(window)),
-    proofProvider: httpClientProofProvider(uris.proverServerUri),
+    proofProvider: httpClientProofProvider(proofServerUri),
     publicDataProvider: indexerPublicDataProvider(uris.indexerUri, uris.indexerWsUri),
     walletProvider: {
       coinPublicKey,

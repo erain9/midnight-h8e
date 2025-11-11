@@ -6,6 +6,16 @@ import path from 'node:path';
 
 export default defineConfig({
   cacheDir: './.vite',
+  server: {
+    proxy: {
+      '/api/proof-server': {
+        target: process.env.VITE_PROOF_SERVER_URL || 'http://localhost:6300',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/proof-server/, ''),
+        secure: false,
+      },
+    },
+  },
   build: {
     target: 'esnext',
     minify: false,
