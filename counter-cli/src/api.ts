@@ -170,7 +170,10 @@ export const allowlistDelegate = async (
   delegateId: Uint8Array,
 ): Promise<FinalizedTxData> => {
   logger.info(`Allowlisting delegate ${toHex(delegateId)}...`);
-  const result = await withPatientSecretKey(ownerSecretKey, async () => await counterContract.callTx.allowlist(delegateId));
+  const result = await withPatientSecretKey(
+    ownerSecretKey,
+    async () => await counterContract.callTx.allowlist(delegateId),
+  );
   logger.info(`Transaction ${result.public.txId} added in block ${result.public.blockHeight}`);
   return result.public;
 };

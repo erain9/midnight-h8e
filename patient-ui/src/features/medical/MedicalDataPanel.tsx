@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState, useRef } from 'react';
 import {
   Alert,
   Box,
@@ -10,12 +10,16 @@ import {
   Stack,
   TextField,
   Typography,
+  ToggleButton,
+  ToggleButtonGroup,
 } from '@mui/material';
 import Grid from '@mui/material/GridLegacy';
 import AssignmentIcon from '@mui/icons-material/AssignmentOutlined';
 import LockPersonIcon from '@mui/icons-material/LockPersonOutlined';
 import VisibilityIcon from '@mui/icons-material/VisibilityOutlined';
 import MedicalInformationIcon from '@mui/icons-material/HealthAndSafetyOutlined';
+import UploadFileIcon from '@mui/icons-material/UploadFileOutlined';
+import EditIcon from '@mui/icons-material/EditOutlined';
 import { type PatientDataAPI } from '../../api';
 import { type PatientIdentity } from '../../contexts/BrowserDeployedPatientManager';
 import type { MedicalRecordInput } from '@midnight-ntwrk/counter-contract';
@@ -23,6 +27,7 @@ import { computeMedicalRecordCommitment, generateMedicalDataNonce } from '../../
 import { bytesToHex } from '../../utils/hex';
 import { savePatientRecord, loadPatientRecord, type PatientRecordEntry } from '../../state/patient-record-store';
 import { fromShareablePatientId, isShareablePatientId } from '../../utils/patient-id-format';
+import { parseFHIRPatient } from '../../utils/fhir-parser';
 
 export interface MedicalDataPanelProps {
   readonly activeApi?: PatientDataAPI;
@@ -35,11 +40,17 @@ interface WriteFeedback {
   readonly nonceHex: string;
 }
 
+type InputMode = 'manual' | 'file';
+
 export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, identity, contractAddress }) => {
+  const [inputMode, setInputMode] = useState<InputMode>('manual');
   const [patientName, setPatientName] = useState('');
   const [patientYear, setPatientYear] = useState('');
   const [patientMonth, setPatientMonth] = useState('');
   const [patientDay, setPatientDay] = useState('');
+  const [fileError, setFileError] = useState<string>();
+  const [parsedRecord, setParsedRecord] = useState<MedicalRecordInput | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [isWriting, setIsWriting] = useState(false);
   const [writeFeedback, setWriteFeedback] = useState<WriteFeedback>();
   const [writeError, setWriteError] = useState<string>();
@@ -78,6 +89,53 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
     return numberValue;
   };
 
+  const handleFileUpload = useCallback(
+    async (event: React.ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      if (!file) {
+        return;
+      }
+
+      setFileError(undefined);
+      setParsedRecord(null);
+
+      try {
+        const fileContent = await file.text();
+        const record = parseFHIRPatient(fileContent);
+        setParsedRecord(record);
+
+        // Auto-populate form fields
+        setPatientName(record.name);
+        setPatientYear(record.birthday.year.toString());
+        setPatientMonth(record.birthday.month.toString());
+        setPatientDay(record.birthday.day.toString());
+      } catch (error: unknown) {
+        const err = error instanceof Error ? error : new Error(String(error));
+        setFileError(err.message);
+        // Clear form fields on error
+        setPatientName('');
+        setPatientYear('');
+        setPatientMonth('');
+        setPatientDay('');
+      }
+    },
+    [],
+  );
+
+  const handleInputModeChange = useCallback((_event: React.MouseEvent<HTMLElement>, newMode: InputMode | null) => {
+    if (newMode !== null) {
+      setInputMode(newMode);
+      setFileError(undefined);
+      setParsedRecord(null);
+      if (newMode === 'manual') {
+        // Clear file input when switching to manual mode
+        if (fileInputRef.current) {
+          fileInputRef.current.value = '';
+        }
+      }
+    }
+  }, []);
+
   const handleWriteMedicalRecord = useCallback(
     async (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -90,21 +148,32 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
       setWriteFeedback(undefined);
 
       try {
-        if (!patientName.trim().length) {
-          throw new Error('Patient name is required.');
-        }
-        const year = validateDateComponent(patientYear, 'Year', 1900, 2100);
-        const month = validateDateComponent(patientMonth, 'Month', 1, 12);
-        const day = validateDateComponent(patientDay, 'Day', 1, 31);
+        let record: MedicalRecordInput;
 
-        const record: MedicalRecordInput = {
-          name: patientName.trim(),
-          birthday: {
-            year: BigInt(year),
-            month: BigInt(month),
-            day: BigInt(day),
-          },
-        };
+        if (inputMode === 'file') {
+          if (!parsedRecord) {
+            throw new Error('Please upload a FHIR Patient JSON file first.');
+          }
+          // Use parsed record from file
+          record = parsedRecord;
+        } else {
+          // Use manual entry
+          if (!patientName.trim().length) {
+            throw new Error('Patient name is required.');
+          }
+          const year = validateDateComponent(patientYear, 'Year', 1900, 2100);
+          const month = validateDateComponent(patientMonth, 'Month', 1, 12);
+          const day = validateDateComponent(patientDay, 'Day', 1, 31);
+
+          record = {
+            name: patientName.trim(),
+            birthday: {
+              year: BigInt(year),
+              month: BigInt(month),
+              day: BigInt(day),
+            },
+          };
+        }
 
         const nonce = generateMedicalDataNonce();
         const commitment = computeMedicalRecordCommitment(record, nonce);
@@ -125,7 +194,7 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
         setIsWriting(false);
       }
     },
-    [activeApi, identity, patientDay, patientMonth, patientName, patientYear],
+    [activeApi, identity, inputMode, parsedRecord, patientDay, patientMonth, patientName, patientYear],
   );
 
   const handleAllowlistDelegate = useCallback(
@@ -187,7 +256,17 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
         setReadMatchingRecord(match);
       } catch (error: unknown) {
         const err = error instanceof Error ? error : new Error(String(error));
-        setReadError(err.message);
+        let errorMessage = err.message;
+        
+        // Provide helpful error messages for common authorization issues
+        if (errorMessage.includes('Patient record not found')) {
+          errorMessage = `Patient record not found for ${readPatientId}.\n\nThis could mean:\n• The patient has not written any medical data to this contract yet\n• The patient ID is incorrect\n• The patient wrote data to a different contract address`;
+        } else if (errorMessage.includes('not authorized') || errorMessage.includes('Caller is not authorized')) {
+          const yourPatientId = identity?.patientIdShareable ?? 'your patient ID';
+          errorMessage = `You are not authorized to read this patient's data.\n\nAsk the patient owner to allowlist your patient ID:\n${yourPatientId}\n\nThen you can read their data using their shareable patient ID: ${readPatientId}`;
+        }
+        
+        setReadError(errorMessage);
       } finally {
         setIsReading(false);
       }
@@ -235,6 +314,58 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
                   1. Write medical information
                 </Typography>
               </Stack>
+              <ToggleButtonGroup
+                value={inputMode}
+                exclusive
+                onChange={handleInputModeChange}
+                aria-label="input mode"
+                size="small"
+                disabled={!canInteract}
+              >
+                <ToggleButton value="manual" aria-label="manual entry">
+                  <EditIcon sx={{ mr: 1 }} />
+                  Manual Entry
+                </ToggleButton>
+                <ToggleButton value="file" aria-label="file upload">
+                  <UploadFileIcon sx={{ mr: 1 }} />
+                  Upload FHIR JSON
+                </ToggleButton>
+              </ToggleButtonGroup>
+              {inputMode === 'file' && (
+                <Box>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleFileUpload}
+                    style={{ display: 'none' }}
+                    id="fhir-file-upload"
+                    disabled={!canInteract}
+                  />
+                  <label htmlFor="fhir-file-upload">
+                    <Button variant="outlined" component="span" disabled={!canInteract} startIcon={<UploadFileIcon />}>
+                      Choose FHIR Patient JSON File
+                    </Button>
+                  </label>
+                  {fileError && (
+                    <Alert severity="error" variant="outlined" sx={{ mt: 1 }}>
+                      {fileError}
+                    </Alert>
+                  )}
+                  {parsedRecord && (
+                    <Alert severity="success" variant="outlined" sx={{ mt: 1 }}>
+                      Successfully parsed FHIR Patient data:
+                      <Typography variant="body2" component="div" sx={{ mt: 0.5 }}>
+                        Name: {parsedRecord.name}
+                        <br />
+                        Birthday: {parsedRecord.birthday.year.toString()}-
+                        {parsedRecord.birthday.month.toString().padStart(2, '0')}-
+                        {parsedRecord.birthday.day.toString().padStart(2, '0')}
+                      </Typography>
+                    </Alert>
+                  )}
+                </Box>
+              )}
               <Grid container spacing={2}>
                 <Grid item xs={12} md={6}>
                   <TextField
@@ -242,10 +373,12 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
                     value={patientName}
                     onChange={(event) => {
                       setPatientName(event.target.value);
+                      setParsedRecord(null); // Clear parsed record when manually editing
                     }}
                     fullWidth
                     required
-                    disabled={!canInteract}
+                    disabled={!canInteract || (inputMode === 'file' && !!parsedRecord)}
+                    helperText={inputMode === 'file' && parsedRecord ? 'Populated from FHIR file' : ''}
                   />
                 </Grid>
                 <Grid item xs={4} md={2}>
@@ -254,10 +387,11 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
                     value={patientYear}
                     onChange={(event) => {
                       setPatientYear(event.target.value);
+                      setParsedRecord(null); // Clear parsed record when manually editing
                     }}
                     fullWidth
                     required
-                    disabled={!canInteract}
+                    disabled={!canInteract || (inputMode === 'file' && !!parsedRecord)}
                   />
                 </Grid>
                 <Grid item xs={4} md={2}>
@@ -266,10 +400,11 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
                     value={patientMonth}
                     onChange={(event) => {
                       setPatientMonth(event.target.value);
+                      setParsedRecord(null); // Clear parsed record when manually editing
                     }}
                     fullWidth
                     required
-                    disabled={!canInteract}
+                    disabled={!canInteract || (inputMode === 'file' && !!parsedRecord)}
                   />
                 </Grid>
                 <Grid item xs={4} md={2}>
@@ -278,10 +413,11 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
                     value={patientDay}
                     onChange={(event) => {
                       setPatientDay(event.target.value);
+                      setParsedRecord(null); // Clear parsed record when manually editing
                     }}
                     fullWidth
                     required
-                    disabled={!canInteract}
+                    disabled={!canInteract || (inputMode === 'file' && !!parsedRecord)}
                   />
                 </Grid>
               </Grid>
@@ -357,7 +493,9 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
               />
               {readError && (
                 <Alert severity="error" variant="outlined">
-                  {readError}
+                  <Typography component="div" sx={{ whiteSpace: 'pre-line' }}>
+                    {readError}
+                  </Typography>
                 </Alert>
               )}
               {readCommitmentHex && (

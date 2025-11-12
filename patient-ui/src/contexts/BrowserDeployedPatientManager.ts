@@ -343,6 +343,17 @@ const initializeProviders = async (
 
 const connectToWallet = async (logger: Logger): Promise<WalletInfo> => {
   const COMPATIBLE_CONNECTOR_API_VERSION = '1.x';
+  const WALLET_API_TIMEOUT = 10_000; // 10 seconds timeout for wallet API calls
+
+  // Helper to add timeout to promises
+  const withTimeout = <T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> => {
+    return Promise.race([
+      promise,
+      new Promise<T>((_, reject) =>
+        setTimeout(() => reject(new Error(errorMessage)), timeoutMs),
+      ),
+    ]);
+  };
 
   const { walletConnectorAPI, connectorAPI } = await firstValueFrom(
     fnPipe(
@@ -368,21 +379,38 @@ const connectToWallet = async (logger: Logger): Promise<WalletInfo> => {
       }),
       concatMap(async (connectorAPI) => ({
         connectorAPI,
-        isEnabled: await connectorAPI.isEnabled(),
+        isEnabled: await withTimeout(
+          connectorAPI.isEnabled(),
+          WALLET_API_TIMEOUT,
+          'Wallet isEnabled() call timed out. Check your wallet server implementation.',
+        ),
       })),
       tap(({ isEnabled }) => {
         logger.info({ isEnabled }, 'Wallet connector API enabled status');
       }),
       concatMap(async ({ connectorAPI }) => ({
         connectorAPI,
-        walletConnectorAPI: await connectorAPI.enable(),
+        walletConnectorAPI: await withTimeout(
+          connectorAPI.enable(),
+          WALLET_API_TIMEOUT,
+          'Wallet enable() call timed out. Check your wallet server implementation.',
+        ),
       })),
       catchError((error) => throwError(() => (error instanceof Error ? error : new Error(String(error))))),
     ),
   );
 
-  const walletState = await walletConnectorAPI.state();
-  const uris = await connectorAPI.serviceUriConfig();
+  const walletState = await withTimeout(
+    walletConnectorAPI.state(),
+    WALLET_API_TIMEOUT,
+    'Wallet state() call timed out. Check your wallet server implementation.',
+  );
+  
+  const uris = await withTimeout(
+    connectorAPI.serviceUriConfig(),
+    WALLET_API_TIMEOUT,
+    'Wallet serviceUriConfig() call timed out. Check your wallet server implementation.',
+  );
 
   logger.info('Connected to wallet connector API and retrieved configuration');
 

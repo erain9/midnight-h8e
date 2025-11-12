@@ -46,7 +46,27 @@ const writeStore = (store: Record<string, StoredRecordEntry>): void => {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   } catch (error) {
-    console.warn('Unable to persist patient record store', error);
+    const err = error as Error;
+    if (err.name === 'QuotaExceededError' || err.message?.includes('quota')) {
+      console.error('Browser storage quota exceeded. Please clear browser storage or use incognito mode.');
+      // Try to clear old entries if quota exceeded
+      const entries = Object.entries(store);
+      if (entries.length > 10) {
+        // Keep only the 10 most recent entries
+        const sorted = entries.sort((a, b) => 
+          new Date(b[1].updatedAt).getTime() - new Date(a[1].updatedAt).getTime()
+        );
+        const reducedStore = Object.fromEntries(sorted.slice(0, 10));
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(reducedStore));
+          console.warn('Cleared old patient records due to storage quota');
+        } catch {
+          // If still fails, give up
+        }
+      }
+    } else {
+      console.warn('Unable to persist patient record store', error);
+    }
   }
 };
 

@@ -73,9 +73,7 @@ const decodeCrockfordBase32 = (input: string): Uint8Array => {
 };
 
 const groupShareableId = (input: string): string =>
-  input
-    .match(new RegExp(`.{1,${GROUP_SIZE}}`, 'g'))
-    ?.join('-') ?? input;
+  input.match(new RegExp(`.{1,${GROUP_SIZE}}`, 'g'))?.join('-') ?? input;
 
 export const toShareablePatientId = (patientId: Uint8Array): string => {
   const encoded = encodeCrockfordBase32(patientId);

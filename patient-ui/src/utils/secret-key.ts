@@ -25,7 +25,12 @@ export const persistSecretKey = (key: Uint8Array): void => {
   try {
     window.localStorage.setItem(STORAGE_KEY, bytesToHex(key));
   } catch (error) {
-    console.warn('Unable to persist secret key', error);
+    const err = error as Error;
+    if (err.name === 'QuotaExceededError' || err.message?.includes('quota')) {
+      console.error('Browser storage quota exceeded. Please clear browser storage or use incognito mode.');
+    } else {
+      console.warn('Unable to persist secret key', error);
+    }
   }
 };
 
