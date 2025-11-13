@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { CounterSimulator } from "./counter-simulator.js";
+import { H8sSimulator } from "./h8s-simulator.js";
 import {
   NetworkId,
   setNetworkId
@@ -58,8 +58,8 @@ const aliceCommitment = computeMedicalRecordCommitment(aliceRecord, aliceNonce);
 
 describe("Patient data smart contract", () => {
   it("generates initial ledger state deterministically", () => {
-    const simulator0 = new CounterSimulator();
-    const simulator1 = new CounterSimulator();
+    const simulator0 = new H8sSimulator();
+    const simulator1 = new H8sSimulator();
     const ledger0 = simulator0.getLedger();
     const ledger1 = simulator1.getLedger();
     expect(ledger0.round).toEqual(ledger1.round);
@@ -72,7 +72,7 @@ describe("Patient data smart contract", () => {
   });
 
   it("starts with empty patient datasets", () => {
-    const simulator = new CounterSimulator();
+    const simulator = new H8sSimulator();
     const initialLedgerState = simulator.getLedger();
     expect(initialLedgerState.round).toEqual(0n);
     expect(initialLedgerState.patientMedicalCommitments.isEmpty()).toBe(true);
@@ -81,7 +81,7 @@ describe("Patient data smart contract", () => {
   });
 
   it("allows a patient to write and read their medical commitment", () => {
-    const simulator = new CounterSimulator();
+    const simulator = new H8sSimulator();
     const ledgerAfterWrite = simulator.write(aliceSecret, aliceCommitment);
     expect(ledgerAfterWrite.round).toEqual(1n);
     expect(ledgerAfterWrite.patientMedicalCommitments.size()).toEqual(1n);
@@ -91,7 +91,7 @@ describe("Patient data smart contract", () => {
   });
 
   it("enforces allowlist based sharing for commitments", () => {
-    const simulator = new CounterSimulator();
+    const simulator = new H8sSimulator();
     simulator.write(aliceSecret, aliceCommitment);
     const aliceId = derivePatientId(aliceSecret);
     const doctorId = derivePatientId(doctorSecret);

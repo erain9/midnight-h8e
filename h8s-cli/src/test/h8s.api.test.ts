@@ -17,7 +17,7 @@ import { type Resource } from '@midnight-ntwrk/wallet';
 import { type Wallet } from '@midnight-ntwrk/wallet-api';
 import path from 'path';
 import * as api from '../api';
-import { type CounterProviders } from '../common-types';
+import { type H8sProviders } from '../common-types';
 import { currentDir } from '../config';
 import { createLogger } from '../logger-utils';
 import { TestEnvironment } from './commons';
@@ -26,7 +26,7 @@ import {
   computeMedicalRecordCommitment,
   generateMedicalDataNonce,
   type MedicalRecordInput,
-} from '@midnight-ntwrk/counter-contract';
+} from '@midnight-ntwrk/h8s-contract';
 
 const logDir = path.resolve(currentDir, '..', 'logs', 'tests', `${new Date().toISOString()}.log`);
 const logger = await createLogger(logDir);
@@ -34,7 +34,7 @@ const logger = await createLogger(logDir);
 describe('API', () => {
   let testEnvironment: TestEnvironment;
   let wallet: Wallet & Resource;
-  let providers: CounterProviders;
+  let providers: H8sProviders;
 
   beforeAll(
     async () => {
@@ -53,10 +53,10 @@ describe('API', () => {
   });
 
   it('should deploy the contract and manage patient data [@slow]', async () => {
-    const counterContract = await api.deploy(providers);
-    expect(counterContract).not.toBeNull();
+    const h8sContract = await api.deploy(providers);
+    expect(h8sContract).not.toBeNull();
 
-    const initialSummary = await api.displayLedgerSummary(providers, counterContract);
+    const initialSummary = await api.displayLedgerSummary(providers, h8sContract);
     expect(initialSummary.summary?.patientCount ?? 0n).toEqual(0n);
 
     const aliceSecret = api.hexToBytes('11'.repeat(32));
@@ -72,18 +72,18 @@ describe('API', () => {
     const commitment = computeMedicalRecordCommitment(record, nonce);
 
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    const writeResponse = await api.writeMedicalCommitment(counterContract, aliceSecret, commitment);
+    const writeResponse = await api.writeMedicalCommitment(h8sContract, aliceSecret, commitment);
     expect(writeResponse.txData.txHash).toMatch(/[0-9a-f]{64}/);
 
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    const allowlistResponse = await api.allowlistDelegate(counterContract, aliceSecret, doctorId);
+    const allowlistResponse = await api.allowlistDelegate(h8sContract, aliceSecret, doctorId);
     expect(allowlistResponse.txHash).toMatch(/[0-9a-f]{64}/);
 
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    const readResponse = await api.readMedicalCommitment(counterContract, doctorSecret, aliceId);
+    const readResponse = await api.readMedicalCommitment(h8sContract, doctorSecret, aliceId);
     expect(Array.from(readResponse.commitment)).toEqual(Array.from(commitment));
 
-    const summaryAfter = await api.displayLedgerSummary(providers, counterContract);
+    const summaryAfter = await api.displayLedgerSummary(providers, h8sContract);
     expect(summaryAfter.summary?.patientCount).toBeGreaterThanOrEqual(1n);
     expect(summaryAfter.summary?.allowlistCount).toBeGreaterThanOrEqual(1n);
   });

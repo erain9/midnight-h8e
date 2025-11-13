@@ -22,7 +22,7 @@ import UploadFileIcon from '@mui/icons-material/UploadFileOutlined';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import { type PatientDataAPI } from '../../api';
 import { type PatientIdentity } from '../../contexts/BrowserDeployedPatientManager';
-import type { MedicalRecordInput } from '@midnight-ntwrk/counter-contract';
+import type { MedicalRecordInput } from '@midnight-ntwrk/h8s-contract';
 import { computeMedicalRecordCommitment, generateMedicalDataNonce } from '../../utils/medical-commitment';
 import { bytesToHex } from '../../utils/hex';
 import { savePatientRecord, loadPatientRecord, type PatientRecordEntry } from '../../state/patient-record-store';

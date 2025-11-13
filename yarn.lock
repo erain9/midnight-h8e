@@ -646,18 +646,6 @@
     "@types/object-inspect" "^1.8.1"
     object-inspect "^1.12.3"
 
-"@midnight-ntwrk/counter-cli@file:/home/jf/dev/mn-summit/midnight-playground/counter-cli":
-  version "0.1.0"
-  resolved "file:counter-cli"
-  dependencies:
-    "@midnight-ntwrk/counter-contract" "*"
-    dotenv "^17.2.3"
-    firebase-admin "^12.4.0"
-
-"@midnight-ntwrk/counter-contract@*", "@midnight-ntwrk/counter-contract@file:/home/jf/dev/mn-summit/midnight-playground/contract":
-  version "0.1.0"
-  resolved "file:contract"
-
 "@midnight-ntwrk/dapp-connector-api@^1.0.0":
   version "1.2.3"
   resolved "https://registry.npmjs.org/@midnight-ntwrk/dapp-connector-api/-/dapp-connector-api-1.2.3.tgz"
@@ -666,6 +654,18 @@
     "@midnight-ntwrk/wallet-api" "^3.4.2"
     "@midnight-ntwrk/zswap" "^3.0.2"
     ts-custom-error "^3.3.1"
+
+"@midnight-ntwrk/h8s-cli@file:/home/jf/dev/mn-summit/midnight-playground/h8s-cli":
+  version "0.1.0"
+  resolved "file:h8s-cli"
+  dependencies:
+    "@midnight-ntwrk/h8s-contract" "*"
+    dotenv "^17.2.3"
+    firebase-admin "^12.4.0"
+
+"@midnight-ntwrk/h8s-contract@*", "@midnight-ntwrk/h8s-contract@file:/home/jf/dev/mn-summit/midnight-playground/contract":
+  version "0.1.0"
+  resolved "file:contract"
 
 "@midnight-ntwrk/ledger@^4.0.0":
   version "4.0.0"
@@ -768,8 +768,8 @@
     "@emotion/react" "^11.14.0"
     "@emotion/styled" "^11.14.0"
     "@midnight-ntwrk/compact-runtime" "^0.9.0"
-    "@midnight-ntwrk/counter-contract" "*"
     "@midnight-ntwrk/dapp-connector-api" "^1.0.0"
+    "@midnight-ntwrk/h8s-contract" "*"
     "@midnight-ntwrk/ledger" "^4.0.0"
     "@midnight-ntwrk/midnight-js-contracts" "2.0.2"
     "@midnight-ntwrk/midnight-js-fetch-zk-config-provider" "2.0.2"

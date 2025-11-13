@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { MedicalRecordInput, BirthdayInput } from '@midnight-ntwrk/counter-contract';
+import type { MedicalRecordInput, BirthdayInput } from '@midnight-ntwrk/h8s-contract';
 
 type FHIRName = {
   use?: string;

@@ -1,5 +1,5 @@
 {
-  "name": "@midnight-ntwrk/counter-cli",
+  "name": "@midnight-ntwrk/h8s-cli",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
@@ -18,7 +18,7 @@
     "start-testnet-remote-ps": "npm run build && npm run testnet-remote-ps"
   },
   "dependencies": {
-    "@midnight-ntwrk/counter-contract": "*",
+    "@midnight-ntwrk/h8s-contract": "*",
     "dotenv": "^17.2.3",
     "firebase-admin": "^12.4.0"
   }

@@ -1,4 +1,4 @@
-import type { MedicalRecordInput, BirthdayInput } from '@midnight-ntwrk/counter-contract';
+import type { MedicalRecordInput, BirthdayInput } from '@midnight-ntwrk/h8s-contract';
 
 type FHIRName = {
   use?: string;

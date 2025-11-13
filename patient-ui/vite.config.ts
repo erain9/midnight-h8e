@@ -62,19 +62,19 @@ export default defineConfig({
         // Handle commitments imports from the contract package
         if ((source === './commitments' || source === './commitments.js') && 
             importer && importer.includes('contract/dist/index.js')) {
-          return path.resolve(__dirname, 'src/shims/counter-commitments.ts');
+          return path.resolve(__dirname, 'src/shims/h8s-commitments.ts');
         }
         // Handle direct imports to the commitments file
         if (source.endsWith('contract/dist/commitments.js') || 
             source.endsWith('contract/dist/commitments')) {
-          return path.resolve(__dirname, 'src/shims/counter-commitments.ts');
+          return path.resolve(__dirname, 'src/shims/h8s-commitments.ts');
         }
         return null;
       },
       load(id) {
         // Replace the commitments module content with our shim
         if (id.includes('contract/dist/commitments.js') && !id.includes('shims')) {
-          const shimPath = path.resolve(__dirname, 'src/shims/counter-commitments.ts');
+          const shimPath = path.resolve(__dirname, 'src/shims/h8s-commitments.ts');
           return {
             code: `export { generateMedicalDataNonce, computeMedicalRecordCommitment } from '${shimPath}';`,
             map: null,
@@ -108,25 +108,25 @@ export default defineConfig({
     alias: {
       'isomorphic-ws$': path.resolve(__dirname, 'src/shims/isomorphic-ws.ts'),
       'isomorphic-ws/browser.js': path.resolve(__dirname, 'src/shims/isomorphic-ws-browser.ts'),
-      '@midnight-ntwrk/counter-contract/commitments': path.resolve(
+      '@midnight-ntwrk/h8s-contract/commitments': path.resolve(
         __dirname,
-        'src/shims/counter-commitments.ts',
+        'src/shims/h8s-commitments.ts',
       ),
-      '@midnight-ntwrk/counter-contract/dist/commitments.js': path.resolve(
+      '@midnight-ntwrk/h8s-contract/dist/commitments.js': path.resolve(
         __dirname,
-        'src/shims/counter-commitments.ts',
+        'src/shims/h8s-commitments.ts',
       ),
-      '@midnight-ntwrk/counter-contract/dist/commitments': path.resolve(
+      '@midnight-ntwrk/h8s-contract/dist/commitments': path.resolve(
         __dirname,
-        'src/shims/counter-commitments.ts',
+        'src/shims/h8s-commitments.ts',
       ),
       [path.resolve(__dirname, '../contract/dist/commitments.js')]: path.resolve(
         __dirname,
-        'src/shims/counter-commitments.ts',
+        'src/shims/h8s-commitments.ts',
       ),
       [path.resolve(__dirname, '../contract/dist/commitments')]: path.resolve(
         __dirname,
-        'src/shims/counter-commitments.ts',
+        'src/shims/h8s-commitments.ts',
       ),
     },
     extensions: ['.mjs', '.js', '.ts', '.jsx', '.tsx', '.json', '.wasm'],

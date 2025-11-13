@@ -1,4 +1,4 @@
-import type { MedicalRecordInput } from '@midnight-ntwrk/counter-contract';
+import type { MedicalRecordInput } from '@midnight-ntwrk/h8s-contract';
 
 export interface PatientRecordEntry {
   readonly commitmentHex: string;

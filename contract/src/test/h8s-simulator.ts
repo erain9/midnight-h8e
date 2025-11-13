@@ -23,7 +23,7 @@ import {
   Contract,
   type Ledger,
   ledger
-} from "../managed/counter/contract/index.cjs";
+} from "../managed/h8s/contract/index.cjs";
 import {
   type CounterPrivateState,
   setStaticPatientSecretKey,
@@ -32,7 +32,7 @@ import {
 
 // This is over-kill for such a simple contract, but the same pattern can be used to test more
 // complex contracts.
-export class CounterSimulator {
+export class H8sSimulator {
   readonly contract: Contract<CounterPrivateState>;
   circuitContext: CircuitContext<CounterPrivateState>;
 

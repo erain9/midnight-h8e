@@ -22,7 +22,7 @@ import {
   witnesses,
   setStaticPatientSecretKey,
   derivePatientId,
-} from '@midnight-ntwrk/counter-contract';
+} from '@midnight-ntwrk/h8s-contract';
 import { type CoinInfo, nativeToken, Transaction, type TransactionId } from '@midnight-ntwrk/ledger';
 import { deployContract, findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
 import { httpClientProofProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
@@ -45,10 +45,10 @@ import * as Rx from 'rxjs';
 import { WebSocket } from 'ws';
 import { Buffer } from 'node:buffer';
 import {
-  type CounterContract,
-  type CounterPrivateStateId,
-  type CounterProviders,
-  type DeployedCounterContract,
+  type H8sContract,
+  H8sPrivateStateId,
+  type H8sProviders,
+  type DeployedH8sContract,
 } from './common-types';
 import { type Config, contractConfig } from './config';
 import { levelPrivateStateProvider } from '@midnight-ntwrk/midnight-js-level-private-state-provider';
@@ -96,7 +96,7 @@ const withPatientSecretKey = async <T>(secretKey: Uint8Array, action: () => Prom
 };
 
 export const getContractLedgerSummary = async (
-  providers: CounterProviders,
+  providers: H8sProviders,
   contractAddress: ContractAddress,
 ): Promise<LedgerSummary | null> => {
   assertIsContractAddress(contractAddress);
@@ -121,43 +121,43 @@ export const getContractLedgerSummary = async (
   return summary;
 };
 
-export const counterContractInstance: CounterContract = new Counter.Contract(witnesses);
+export const h8sContractInstance: H8sContract = new Counter.Contract(witnesses);
 
 export const joinContract = async (
-  providers: CounterProviders,
+  providers: H8sProviders,
   contractAddress: string,
-): Promise<DeployedCounterContract> => {
-  const counterContract = await findDeployedContract(providers, {
+): Promise<DeployedH8sContract> => {
+  const h8sContract = await findDeployedContract(providers, {
     contractAddress,
-    contract: counterContractInstance,
-    privateStateId: 'counterPrivateState',
+    contract: h8sContractInstance,
+    privateStateId: 'h8sPrivateState',
     initialPrivateState: {},
   });
-  logger.info(`Joined contract at address: ${counterContract.deployTxData.public.contractAddress}`);
-  return counterContract;
+  logger.info(`Joined contract at address: ${h8sContract.deployTxData.public.contractAddress}`);
+  return h8sContract;
 };
 
 export const deploy = async (
-  providers: CounterProviders,
+  providers: H8sProviders,
   privateState: CounterPrivateState = {},
-): Promise<DeployedCounterContract> => {
-  logger.info('Deploying counter contract...');
-  const counterContract = await deployContract(providers, {
-    contract: counterContractInstance,
-    privateStateId: 'counterPrivateState',
+): Promise<DeployedH8sContract> => {
+  logger.info('Deploying h8s contract...');
+  const h8sContract = await deployContract(providers, {
+    contract: h8sContractInstance,
+    privateStateId: 'h8sPrivateState',
     initialPrivateState: privateState,
   });
-  logger.info(`Deployed contract at address: ${counterContract.deployTxData.public.contractAddress}`);
-  return counterContract;
+  logger.info(`Deployed contract at address: ${h8sContract.deployTxData.public.contractAddress}`);
+  return h8sContract;
 };
 
 export const writeMedicalCommitment = async (
-  counterContract: DeployedCounterContract,
+  h8sContract: DeployedH8sContract,
   secretKey: Uint8Array,
   commitment: Uint8Array,
 ): Promise<{ txData: FinalizedTxData; patientId: string }> => {
   logger.info('Submitting medical record commitment update...');
-  const result = await withPatientSecretKey(secretKey, async () => await counterContract.callTx.write(commitment));
+  const result = await withPatientSecretKey(secretKey, async () => await h8sContract.callTx.write(commitment));
   logger.info(`Transaction ${result.public.txId} added in block ${result.public.blockHeight}`);
   const patientId = derivePatientIdHexFromSecret(secretKey);
   logger.info(`Record stored for patientId=${patientId}`);
@@ -165,35 +165,35 @@ export const writeMedicalCommitment = async (
 };
 
 export const allowlistDelegate = async (
-  counterContract: DeployedCounterContract,
+  h8sContract: DeployedH8sContract,
   ownerSecretKey: Uint8Array,
   delegateId: Uint8Array,
 ): Promise<FinalizedTxData> => {
   logger.info(`Allowlisting delegate ${toHex(delegateId)}...`);
   const result = await withPatientSecretKey(
     ownerSecretKey,
-    async () => await counterContract.callTx.allowlist(delegateId),
+    async () => await h8sContract.callTx.allowlist(delegateId),
   );
   logger.info(`Transaction ${result.public.txId} added in block ${result.public.blockHeight}`);
   return result.public;
 };
 
 export const readMedicalCommitment = async (
-  counterContract: DeployedCounterContract,
+  h8sContract: DeployedH8sContract,
   viewerSecretKey: Uint8Array,
   patientId: Uint8Array,
 ): Promise<{ txData: FinalizedTxData; commitment: Uint8Array }> => {
   logger.info(`Reading medical record for patientId=${toHex(patientId)}...`);
-  const result = await withPatientSecretKey(viewerSecretKey, async () => await counterContract.callTx.read(patientId));
+  const result = await withPatientSecretKey(viewerSecretKey, async () => await h8sContract.callTx.read(patientId));
   logger.info(`Transaction ${result.public.txId} added in block ${result.public.blockHeight}`);
   return { txData: result.public, commitment: result.private.result };
 };
 
 export const displayLedgerSummary = async (
-  providers: CounterProviders,
-  counterContract: DeployedCounterContract,
+  providers: H8sProviders,
+  h8sContract: DeployedH8sContract,
 ): Promise<{ summary: LedgerSummary | null; contractAddress: string }> => {
-  const contractAddress = counterContract.deployTxData.public.contractAddress;
+  const contractAddress = h8sContract.deployTxData.public.contractAddress;
   const summary = await getContractLedgerSummary(providers, contractAddress);
   if (summary === null) {
     logger.info(`There is no contract deployed at address ${String(contractAddress)}.`);
@@ -407,7 +407,7 @@ export const buildFreshWallet = async (config: Config): Promise<Wallet & Resourc
 export const configureProviders = async (wallet: Wallet & Resource, config: Config) => {
   const walletAndMidnightProvider = await createWalletAndMidnightProvider(wallet);
   return {
-    privateStateProvider: levelPrivateStateProvider<typeof CounterPrivateStateId>({
+    privateStateProvider: levelPrivateStateProvider<typeof H8sPrivateStateId>({
       privateStateStoreName: contractConfig.privateStateStoreName,
     }),
     publicDataProvider: indexerPublicDataProvider(config.indexer, config.indexerWS),

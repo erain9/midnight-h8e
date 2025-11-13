@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
-import type { MedicalRecordInput } from '@midnight-ntwrk/counter-contract';
+import type { MedicalRecordInput } from '@midnight-ntwrk/h8s-contract';
 import { currentDir } from './config';
 import { getPatientFirestore } from './firestore';
 
@@ -62,7 +62,7 @@ const firestore = getPatientFirestore();
 
 const defaultStorePath = process.env.PATIENT_DATA_STORE ?? path.resolve(currentDir, '..', 'patient-data-store.json');
 
-if (!firestore && process.env.COUNTER_CLI_SUPPRESS_STORE_WARNING !== 'true') {
+if (!firestore && process.env.H8S_CLI_SUPPRESS_STORE_WARNING !== 'true') {
   console.warn(
     `[patient-data-store] FIREBASE_* env vars not set; storing plaintext data locally at ${defaultStorePath}`,
   );

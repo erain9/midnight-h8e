@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { Witnesses as ContractWitnesses } from "./managed/counter/contract/index.cjs";
+import type { Witnesses as ContractWitnesses } from "./managed/h8s/contract/index.cjs";
 
 export type CounterPrivateState = Record<string, never>;
 

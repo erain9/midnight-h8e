@@ -20,7 +20,7 @@ import { Buffer } from 'node:buffer';
 import { createInterface, type Interface } from 'node:readline/promises';
 import { type Logger } from 'pino';
 import { type StartedDockerComposeEnvironment, type DockerComposeEnvironment } from 'testcontainers';
-import { type CounterProviders, type DeployedCounterContract } from './common-types';
+import { type H8sProviders, type DeployedH8sContract } from './common-types';
 import { type Config, StandaloneConfig } from './config';
 import * as api from './api';
 import {
@@ -28,7 +28,7 @@ import {
   generateMedicalDataNonce,
   type MedicalRecordInput,
   type BirthdayInput,
-} from '@midnight-ntwrk/counter-contract';
+} from '@midnight-ntwrk/h8s-contract';
 import { savePatientRecord, loadPatientRecord } from './patient-data-store';
 import { toHex } from '@midnight-ntwrk/midnight-js-utils';
 import { deriveShareablePatientId, fromShareablePatientId, isShareablePatientId } from './patient-id-format';
@@ -178,12 +178,12 @@ const promptBirthday = async (rli: Interface): Promise<BirthdayInput> => {
   return { year, month, day };
 };
 
-const join = async (providers: CounterProviders, rli: Interface): Promise<DeployedCounterContract> => {
+const join = async (providers: H8sProviders, rli: Interface): Promise<DeployedH8sContract> => {
   const contractAddress = await rli.question('What is the contract address (in hex)? ');
   return await api.joinContract(providers, contractAddress);
 };
 
-const deployOrJoin = async (providers: CounterProviders, rli: Interface): Promise<DeployedCounterContract | null> => {
+const deployOrJoin = async (providers: H8sProviders, rli: Interface): Promise<DeployedH8sContract | null> => {
   while (true) {
     const choice = await rli.question(DEPLOY_OR_JOIN_QUESTION);
     switch (choice) {
@@ -200,7 +200,7 @@ const deployOrJoin = async (providers: CounterProviders, rli: Interface): Promis
   }
 };
 
-const handleWriteMedicalData = async (counterContract: DeployedCounterContract, rli: Interface) => {
+const handleWriteMedicalData = async (h8sContract: DeployedH8sContract, rli: Interface) => {
   const secretKey = ensurePatientSecretKey();
   const patientIdBytes = api.derivePatientIdFromSecret(secretKey);
   const patientIdHex = api.derivePatientIdHexFromSecret(secretKey);
@@ -251,7 +251,7 @@ const handleWriteMedicalData = async (counterContract: DeployedCounterContract, 
 
   const nonce = generateMedicalDataNonce();
   const commitment = computeMedicalRecordCommitment(record, nonce);
-  const { txData } = await api.writeMedicalCommitment(counterContract, secretKey, commitment);
+  const { txData } = await api.writeMedicalCommitment(h8sContract, secretKey, commitment);
   await savePatientRecord(patientIdHex, {
     record,
     commitmentHex: toHex(commitment),
@@ -262,7 +262,7 @@ const handleWriteMedicalData = async (counterContract: DeployedCounterContract, 
   logger.info('Full record saved locally for future verification.');
 };
 
-const handleAllowlistDelegate = async (counterContract: DeployedCounterContract, rli: Interface) => {
+const handleAllowlistDelegate = async (h8sContract: DeployedH8sContract, rli: Interface) => {
   const ownerSecret = ensurePatientSecretKey();
   let delegateId: Uint8Array | null = null;
   let delegateShareable: ReturnType<typeof deriveShareablePatientId> | null = null;
@@ -292,7 +292,7 @@ const handleAllowlistDelegate = async (counterContract: DeployedCounterContract,
       }
     }
   }
-  await api.allowlistDelegate(counterContract, ownerSecret, delegateId);
+  await api.allowlistDelegate(h8sContract, ownerSecret, delegateId);
   const shareable = delegateShareable ?? deriveShareablePatientId(delegateId);
   logger.info(`Delegate ${Buffer.from(delegateId).toString('hex')} successfully added.`);
   logger.info(`Delegate shareable ID: ${shareable.shareable}`);
@@ -320,13 +320,13 @@ const isPatientRecordNotFoundError = (error: unknown): boolean => {
   return error.message.includes('Patient record not found');
 };
 
-const handleReadMedicalData = async (counterContract: DeployedCounterContract, rli: Interface) => {
+const handleReadMedicalData = async (h8sContract: DeployedH8sContract, rli: Interface) => {
   const viewerSecret = ensurePatientSecretKey();
   const { patientId, patientIdHex } = await promptPatientIdForRead(rli, viewerSecret);
   const shareable = deriveShareablePatientId(patientId);
   let commitmentResult;
   try {
-    commitmentResult = await api.readMedicalCommitment(counterContract, viewerSecret, patientId);
+    commitmentResult = await api.readMedicalCommitment(h8sContract, viewerSecret, patientId);
   } catch (error) {
     if (isPatientRecordNotFoundError(error)) {
       logger.error(`Patient record not found for patient ID: ${shareable.shareable} (${patientIdHex})`);
@@ -337,7 +337,7 @@ const handleReadMedicalData = async (counterContract: DeployedCounterContract, r
       logger.warn('');
       logger.warn('Please verify:');
       logger.warn(`  - The patient ID is correct: ${shareable.shareable}`);
-      logger.warn(`  - You are connected to the correct contract: ${counterContract.deployTxData.public.contractAddress}`);
+      logger.warn(`  - You are connected to the correct contract: ${h8sContract.deployTxData.public.contractAddress}`);
       logger.warn('  - The patient has successfully written their medical data');
       return;
     }
@@ -387,28 +387,28 @@ const handleDisplayMyPatientId = () => {
   logger.info(`  Hex       : ${shareable.hex}`);
 };
 
-const mainLoop = async (providers: CounterProviders, rli: Interface): Promise<void> => {
-  const counterContract = await deployOrJoin(providers, rli);
-  if (counterContract === null) {
+const mainLoop = async (providers: H8sProviders, rli: Interface): Promise<void> => {
+  const h8sContract = await deployOrJoin(providers, rli);
+  if (h8sContract === null) {
     return;
   }
   while (true) {
     const choice = await rli.question(MAIN_LOOP_QUESTION);
     switch (choice) {
       case '1':
-        await handleWriteMedicalData(counterContract, rli);
+        await handleWriteMedicalData(h8sContract, rli);
         break;
       case '2':
-        await handleAllowlistDelegate(counterContract, rli);
+        await handleAllowlistDelegate(h8sContract, rli);
         break;
       case '3':
-        await handleReadMedicalData(counterContract, rli);
+        await handleReadMedicalData(h8sContract, rli);
         break;
       case '4':
         handleDisplayMyPatientId();
         break;
       case '5':
-        await api.displayLedgerSummary(providers, counterContract);
+        await api.displayLedgerSummary(providers, h8sContract);
         break;
       case '6':
         logger.info('Exiting...');
@@ -474,10 +474,10 @@ export const run = async (config: Config, _logger: Logger, dockerEnv?: DockerCom
     env = await dockerEnv.up();
 
     if (config instanceof StandaloneConfig) {
-      config.indexer = mapContainerPort(env, config.indexer, 'counter-indexer');
-      config.indexerWS = mapContainerPort(env, config.indexerWS, 'counter-indexer');
-      config.node = mapContainerPort(env, config.node, 'counter-node');
-      config.proofServer = mapContainerPort(env, config.proofServer, 'counter-proof-server');
+      config.indexer = mapContainerPort(env, config.indexer, 'h8s-indexer');
+      config.indexerWS = mapContainerPort(env, config.indexerWS, 'h8s-indexer');
+      config.node = mapContainerPort(env, config.node, 'h8s-node');
+      config.proofServer = mapContainerPort(env, config.proofServer, 'h8s-proof-server');
     }
   }
   const wallet = await buildWallet(config, rli);

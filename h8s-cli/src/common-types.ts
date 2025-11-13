@@ -13,16 +13,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Counter, type CounterPrivateState } from '@midnight-ntwrk/counter-contract';
+import { Counter, type CounterPrivateState } from '@midnight-ntwrk/h8s-contract';
 import type { ImpureCircuitId, MidnightProviders } from '@midnight-ntwrk/midnight-js-types';
 import type { DeployedContract, FoundContract } from '@midnight-ntwrk/midnight-js-contracts';
 
-export type CounterCircuits = ImpureCircuitId<Counter.Contract<CounterPrivateState>>;
+export type H8sCircuits = ImpureCircuitId<Counter.Contract<CounterPrivateState>>;
 
-export const CounterPrivateStateId = 'counterPrivateState';
+export const H8sPrivateStateId = 'h8sPrivateState';
 
-export type CounterProviders = MidnightProviders<CounterCircuits, typeof CounterPrivateStateId, CounterPrivateState>;
+export type H8sProviders = MidnightProviders<H8sCircuits, typeof H8sPrivateStateId, CounterPrivateState>;
 
-export type CounterContract = Counter.Contract<CounterPrivateState>;
+export type H8sContract = Counter.Contract<CounterPrivateState>;
 
-export type DeployedCounterContract = DeployedContract<CounterContract> | FoundContract<CounterContract>;
+export type DeployedH8sContract = DeployedContract<H8sContract> | FoundContract<H8sContract>;

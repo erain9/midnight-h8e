@@ -1,9 +1,9 @@
-# Patient Medical Data DApp
+# Midnight Patient Medical Data DApp
 
 [![Compact Compiler](https://img.shields.io/badge/Compact-0.25.0-1abc9c)](https://docs.midnight.network/develop/tutorial/compact)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue)](https://www.typescriptlang.org/)
 
-A privacy-preserving Midnight DApp that lets patients publish commitments to their medical data, share access with an allowlist, and keep plaintext data safely off-chain (Firestore or local fallback). The repository contains both the Compact smart contract and a CLI for daily operations.
+A privacy-preserving decentralized application (DApp) built on Midnight Network that enables patients to publish cryptographic commitments to their medical data on-chain while keeping sensitive plaintext records off-chain. The system supports controlled data sharing through allowlists and provides both a command-line interface (CLI) and a web-based user interface.
 
 ---
 
@@ -19,16 +19,17 @@ A privacy-preserving Midnight DApp that lets patients publish commitments to the
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│                         Patient Medical DApp                         │
+│                    Midnight Patient Medical DApp                     │
 ├───────────────┬───────────────────────────┬───────────────────────────┤
 │ Contract      │ CLI / Wallet              │ Private Data Store        │
-│ (Compact)     │ (Node.js)                 │ (Firestore or JSON)       │
+│ (Compact)     │ (Node.js/React)           │ (Firestore or JSON)       │
 ├───────────────┼───────────────────────────┼───────────────────────────┤
-│ • Ledger:     │ • Headless wallet +       │ • Stores plaintext record │
-│   - Counter   │   proof generation        │   `{name,birthday,nonce}` │
-│   - Map of    │ • Deploy/join contracts   │ • Indexed by patient ID & │
-│     commitments│ • Register commitments   │   commitment hash         │
-│ • Allowlists  │ • Manage delegates, reads │ • Optional JSON fallback  │
+│ • Ledger:     │ • Headless wallet +       │ • Stores plaintext records│
+│   - Round     │   proof generation        │   (FHIR or simplified)    │
+│     counter   │ • Deploy/join contracts   │ • Indexed by patient ID & │
+│   - Patient   │ • Register commitments    │   commitment hash         │
+│     commitments│ • Manage allowlists      │ • Optional JSON fallback  │
+│   - Allowlists│ • Read authorized data    │                           │
 └───────────────┴───────────────────────────┴───────────────────────────┘
 ```
 
@@ -37,7 +38,7 @@ Key services:
 - **Midnight proof server (Docker)** → zero-knowledge proofs for CLI interactions.
 - **Firestore (Firebase Admin SDK)** → confidential data storage (service account required).
 
-> The optional Next.js prototype (`patient-ui/`) is experimental. The supported workflow today is the CLI.
+> The optional React/Vite web interface (`patient-ui/`) is experimental. The supported workflow today is the CLI.
 
 ---
 
@@ -45,9 +46,10 @@ Key services:
 
 | Path                 | Description                                                        |
 | -------------------- | ------------------------------------------------------------------ |
-| `contract/`          | Compact source, managed output, Vitest simulator                   |
-| `counter-cli/`       | Wallet orchestration, Firestore integration, TUI UX                |
-| `contract/src/test/` | contract-level unit tests                                           |
+| `contract/`          | Compact smart contract, TypeScript bindings, Vitest tests          |
+| `h8s-cli/`           | Node.js CLI with wallet management, Firestore integration, TUI     |
+| `patient-ui/`        | React/Vite web interface (experimental)                            |
+| `sample/`            | Example FHIR patient data for testing                              |
 
 ---
 
@@ -55,12 +57,13 @@ Key services:
 
 | Layer / Field                        | Contents                                   | Visibility        |
 | ------------------------------------ | ------------------------------------------ | ----------------- |
+| `round` (Ledger)                     | Counter to prevent write linkage           | Public            |
 | `patientMedicalCommitments` (Ledger) | Map `<patientIdBytes, commitmentBytes>`    | Public            |
 | `patientAllowlists` (Ledger)         | Map `<patientIdBytes, Set<delegateId>>`    | Public            |
-| Firestore `patientRecords/{id}`      | `{name,birthday,nonce,commitment}`         | Private (you)     |
-| JSON fallback                        | Same as Firestore; lives in repo root      | Local-only backup |
+| Firestore `patientRecords/{id}`      | `{name,birthday,nonce,commitment}` or FHIR | Private (you)     |
+| JSON fallback                        | Same as Firestore; lives in `h8s-cli/` | Local-only backup |
 
-Commitments are SHA-256 hashes computed off-chain from `(plaintext, nonce)`. Circuits only read commitments and verify that callers are owners or allowlisted delegates.
+Commitments are SHA-256 hashes computed off-chain from `(plaintext, nonce)`. The contract supports both simplified JSON format (`{name, birthday}`) and full FHIR patient resources. Circuits enforce authorization through zero-knowledge proofs, ensuring only owners or allowlisted delegates can read medical data.
 
 ---
 
@@ -95,21 +98,28 @@ export FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...key...\n-----END PR
 ```
 
 - Keep the private key quoted and encode newlines as `\n`.
-- For quick experiments you can omit these variables; the CLI falls back to `counter-cli/patient-data-store.json` and logs a warning.
+- For quick experiments you can omit these variables; the CLI falls back to `h8s-cli/patient-data-store.json` and logs a warning.
 
 ---
 
 ## 7. Build & test
 
 ```bash
-# from repo root
+# from repo root - install all workspace dependencies
 npm install
 
+# build the smart contract
 cd contract
-npm run compact
-npm run build && npm run test      # optional contract tests
+npm run compact    # compile Compact to circuits
+npm run build      # build TypeScript bindings
+npm run test       # run contract tests (optional)
 
-cd ../counter-cli
+# build the CLI
+cd ../h8s-cli
+npm run build
+
+# build the web UI (optional)
+cd ../patient-ui
 npm run build
 ```
 
@@ -126,8 +136,19 @@ Keep this container running for the CLI session.
 ## 8. CLI usage
 
 ```bash
-cd counter-cli
-npm run start-testnet-remote     # or start-testnet-local / standalone
+cd h8s-cli
+
+# Testnet remote (connects to Midnight testnet)
+npm run start-testnet-remote
+
+# Testnet remote with proof server startup
+npm run start-testnet-remote-ps
+
+# Testnet local (connects to local Midnight node)
+npm run start-testnet-local
+
+# Standalone (local Midnight node + proof server)
+npm run standalone
 ```
 
 ### Step-by-step
@@ -164,8 +185,8 @@ npm run start-testnet-remote     # or start-testnet-local / standalone
   - builds wallets using `@midnight-ntwrk/wallet` APIs,
   - calls contract bindings generated by the Compact compiler,
   - manages Firestore persistence (via `firebase-admin`) with auto-fallback to JSON.
-- **Firestore schema**:
-  ```json
+- **Firestore schema** (collection: `patientRecords`):
+ ```json
   {
     "patientIdHex": "beef...",
     "shareableId": "pt1-....",
@@ -189,7 +210,7 @@ npm run start-testnet-remote     # or start-testnet-local / standalone
 | Proof server refuses connections                   | Ensure Docker container is running (see section 7).                                                                     |
 | Wallet stuck “Waiting for funds”                   | Confirm faucet tx; wait for sync logs; check network endpoints.                                                         |
 | Firestore errors                                    | Verify `FIREBASE_*` env vars; ensure `FIREBASE_PRIVATE_KEY` contains literal `\n`.                                      |
-| CLI storing data locally unexpectedly              | Provide the env vars; otherwise it falls back to `counter-cli/patient-data-store.json` (warning printed at startup).    |
+| CLI storing data locally unexpectedly              | Provide the env vars; otherwise it falls back to `h8s-cli/patient-data-store.json` (warning printed at startup).    |
 | Tests missing modules                              | Re-run `cd contract && npm run compact && npm run build && npm run test` before building the CLI.                       |
 
 ---

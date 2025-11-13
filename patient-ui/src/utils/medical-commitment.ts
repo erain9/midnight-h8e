@@ -1,5 +1,5 @@
 import { sha256 } from '@noble/hashes/sha256';
-import type { MedicalRecordInput } from '@midnight-ntwrk/counter-contract';
+import type { MedicalRecordInput } from '@midnight-ntwrk/h8s-contract';
 
 const encoder = new TextEncoder();
 

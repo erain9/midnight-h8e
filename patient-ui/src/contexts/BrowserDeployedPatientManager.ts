@@ -33,10 +33,10 @@ import { type CoinInfo, Transaction, type TransactionId } from '@midnight-ntwrk/
 import { Transaction as ZswapTransaction } from '@midnight-ntwrk/zswap';
 import { getLedgerNetworkId, getZswapNetworkId, setNetworkId, type NetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import semver from 'semver';
-import { type CounterProviders, type CounterCircuitKeys } from '../api/common-types';
+import { type H8sProviders, type H8sCircuitKeys } from '../api/common-types';
 import { PatientDataAPI } from '../api';
 import { type Logger } from 'pino';
-import { configurePatientSecretKeyProvider, derivePatientId } from '@midnight-ntwrk/counter-contract';
+import { configurePatientSecretKeyProvider, derivePatientId } from '@midnight-ntwrk/h8s-contract';
 import { bytesToHex } from '../utils/hex';
 import {
   clearPersistedSecretKey,
@@ -111,7 +111,7 @@ export class BrowserDeployedPatientManager implements DeployedPatientAPIProvider
   readonly #deploymentsSubject: BehaviorSubject<Array<BehaviorSubject<PatientDeployment>>>;
   readonly #walletStateSubject: BehaviorSubject<WalletConnectionState>;
   readonly #secretIdentitySubject: BehaviorSubject<PatientIdentity | undefined>;
-  #initializedProviders: Promise<CounterProviders> | undefined;
+  #initializedProviders: Promise<H8sProviders> | undefined;
 
   constructor(private readonly logger: Logger, networkId: NetworkId) {
     this.#deploymentsSubject = new BehaviorSubject<Array<BehaviorSubject<PatientDeployment>>>([]);
@@ -256,7 +256,7 @@ export class BrowserDeployedPatientManager implements DeployedPatientAPIProvider
     }
   }
 
-  private getProviders(): Promise<CounterProviders> {
+  private getProviders(): Promise<H8sProviders> {
     return (
       this.#initializedProviders ??
       (this.#initializedProviders = initializeProviders(
@@ -279,7 +279,7 @@ interface WalletInfo {
 const initializeProviders = async (
   logger: Logger,
   onWalletConnected: (walletInfo: { coinPublicKey: string; encryptionPublicKey: string }) => void,
-): Promise<CounterProviders> => {
+): Promise<H8sProviders> => {
   const { wallet, uris, coinPublicKey, encryptionPublicKey } = await connectToWallet(logger);
   onWalletConnected({ coinPublicKey, encryptionPublicKey });
 
@@ -317,7 +317,7 @@ const initializeProviders = async (
     privateStateProvider: levelPrivateStateProvider({
       privateStateStoreName: 'patient-private-state',
     }),
-    zkConfigProvider: new FetchZkConfigProvider<CounterCircuitKeys>(window.location.origin, fetch.bind(window)),
+    zkConfigProvider: new FetchZkConfigProvider<H8sCircuitKeys>(window.location.origin, fetch.bind(window)),
     proofProvider: httpClientProofProvider(proofServerUri),
     publicDataProvider: indexerPublicDataProvider(uris.indexerUri, uris.indexerWsUri),
     walletProvider: {
