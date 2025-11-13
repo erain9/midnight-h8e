@@ -60,8 +60,7 @@ const fromPersistedEntry = (entry: PersistedPatientRecordEntry): PatientRecordEn
 const COLLECTION = 'patientRecords';
 const firestore = getPatientFirestore();
 
-const defaultStorePath =
-  process.env.PATIENT_DATA_STORE ?? path.resolve(currentDir, '..', 'patient-data-store.json');
+const defaultStorePath = process.env.PATIENT_DATA_STORE ?? path.resolve(currentDir, '..', 'patient-data-store.json');
 
 if (!firestore && process.env.COUNTER_CLI_SUPPRESS_STORE_WARNING !== 'true') {
   console.warn(
@@ -77,7 +76,12 @@ const readStore = async (storePath: string): Promise<Record<string, PersistedPat
     }
     return JSON.parse(raw) as Record<string, PersistedPatientRecordEntry>;
   } catch (error) {
-    if (typeof error === 'object' && error !== null && 'code' in error && (error as NodeJS.ErrnoException).code === 'ENOENT') {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as NodeJS.ErrnoException).code === 'ENOENT'
+    ) {
       return {};
     }
     throw error;

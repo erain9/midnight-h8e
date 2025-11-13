@@ -27,15 +27,14 @@ import {
   computeMedicalRecordCommitment,
   generateMedicalDataNonce,
   type MedicalRecordInput,
-  type BirthdayInput
+  type BirthdayInput,
 } from '@midnight-ntwrk/counter-contract';
 import { savePatientRecord, loadPatientRecord } from './patient-data-store';
 import { toHex } from '@midnight-ntwrk/midnight-js-utils';
-import {
-  deriveShareablePatientId,
-  fromShareablePatientId,
-  isShareablePatientId,
-} from './patient-id-format';
+import { deriveShareablePatientId, fromShareablePatientId, isShareablePatientId } from './patient-id-format';
+import { parseFHIRPatient } from './fhir-parser';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
 
 let logger: Logger;
 let patientSecretKey: Uint8Array | null = null;
@@ -156,12 +155,7 @@ const promptNonEmptyString = async (rli: Interface, question: string): Promise<s
   }
 };
 
-const promptIntegerInRange = async (
-  rli: Interface,
-  question: string,
-  min: number,
-  max: number,
-): Promise<bigint> => {
+const promptIntegerInRange = async (rli: Interface, question: string, min: number, max: number): Promise<bigint> => {
   while (true) {
     const answer = await rli.question(question);
     const value = Number(answer);
@@ -211,9 +205,50 @@ const handleWriteMedicalData = async (counterContract: DeployedCounterContract, 
   const patientIdBytes = api.derivePatientIdFromSecret(secretKey);
   const patientIdHex = api.derivePatientIdHexFromSecret(secretKey);
   const shareable = deriveShareablePatientId(patientIdBytes);
-  const name = await promptNonEmptyString(rli, 'Enter the patient name to store (kept locally): ');
-  const birthday = await promptBirthday(rli);
-  const record: MedicalRecordInput = { name, birthday };
+
+  let record: MedicalRecordInput;
+
+  // Ask user if they want to upload a JSON file or enter manually
+  while (true) {
+    const choice = await rli.question(
+      'How would you like to provide patient data?\n  1. Upload FHIR Patient JSON file\n  2. Enter manually\nChoice (1 or 2): ',
+    );
+    const trimmed = choice.trim();
+    if (trimmed === '1') {
+      // Upload JSON file
+      try {
+        const filePath = await promptNonEmptyString(rli, 'Enter the path to the FHIR Patient JSON file: ');
+        const resolvedPath = path.resolve(filePath);
+        logger.info(`Reading FHIR Patient data from: ${resolvedPath}`);
+        const fileContent = await fs.readFile(resolvedPath, 'utf8');
+        record = parseFHIRPatient(fileContent);
+        logger.info(`Successfully parsed FHIR Patient data:`);
+        logger.info(`  Name: ${record.name}`);
+        logger.info(
+          `  Birthday: ${record.birthday.year.toString()}-${record.birthday.month
+            .toString()
+            .padStart(2, '0')}-${record.birthday.day.toString().padStart(2, '0')}`,
+        );
+        break;
+      } catch (error) {
+        if (error instanceof Error) {
+          logger.error(`Failed to parse FHIR Patient JSON: ${error.message}`);
+        } else {
+          logger.error(`Failed to parse FHIR Patient JSON: ${String(error)}`);
+        }
+        logger.error('Please try again or choose manual entry.');
+      }
+    } else if (trimmed === '2') {
+      // Manual entry
+      const name = await promptNonEmptyString(rli, 'Enter the patient name to store (kept locally): ');
+      const birthday = await promptBirthday(rli);
+      record = { name, birthday };
+      break;
+    } else {
+      logger.error(`Invalid choice: ${trimmed}. Please enter 1 or 2.`);
+    }
+  }
+
   const nonce = generateMedicalDataNonce();
   const commitment = computeMedicalRecordCommitment(record, nonce);
   const { txData } = await api.writeMedicalCommitment(counterContract, secretKey, commitment);
@@ -278,22 +313,46 @@ const isUnauthorizedReadError = (error: unknown): boolean => {
   return error.message.includes('Caller is not authorized to read medical data');
 };
 
+const isPatientRecordNotFoundError = (error: unknown): boolean => {
+  if (!(error instanceof Error) || error.message === undefined) {
+    return false;
+  }
+  return error.message.includes('Patient record not found');
+};
+
 const handleReadMedicalData = async (counterContract: DeployedCounterContract, rli: Interface) => {
   const viewerSecret = ensurePatientSecretKey();
   const { patientId, patientIdHex } = await promptPatientIdForRead(rli, viewerSecret);
+  const shareable = deriveShareablePatientId(patientId);
   let commitmentResult;
   try {
     commitmentResult = await api.readMedicalCommitment(counterContract, viewerSecret, patientId);
   } catch (error) {
+    if (isPatientRecordNotFoundError(error)) {
+      logger.error(`Patient record not found for patient ID: ${shareable.shareable} (${patientIdHex})`);
+      logger.warn('This could mean:');
+      logger.warn('  1. The patient has not written any medical data to this contract yet');
+      logger.warn('  2. The patient ID you provided is incorrect');
+      logger.warn('  3. The patient wrote data to a different contract address');
+      logger.warn('');
+      logger.warn('Please verify:');
+      logger.warn(`  - The patient ID is correct: ${shareable.shareable}`);
+      logger.warn(`  - You are connected to the correct contract: ${counterContract.deployTxData.public.contractAddress}`);
+      logger.warn('  - The patient has successfully written their medical data');
+      return;
+    }
     if (isUnauthorizedReadError(error)) {
-      logger.warn('You are not authorized to read that patient data. Ask the owner to allowlist you.');
+      logger.warn(`You are not authorized to read patient data for: ${shareable.shareable}`);
+      logger.warn('Ask the patient owner to allowlist your patient ID.');
+      const viewerPatientId = api.derivePatientIdFromSecret(viewerSecret);
+      const viewerShareable = deriveShareablePatientId(viewerPatientId);
+      logger.warn(`Your patient ID to share: ${viewerShareable.shareable}`);
       return;
     }
     throw error;
   }
 
   const { commitment } = commitmentResult;
-  const shareable = deriveShareablePatientId(patientId);
   const commitmentHex = toHex(commitment);
   logger.info(`Ledger commitment for patient ${shareable.shareable} (${patientIdHex}): ${commitmentHex}`);
 
@@ -384,11 +443,7 @@ const buildWallet = async (config: Config, rli: Interface): Promise<(Wallet & Re
     switch (choice) {
       case '1':
         patientSecretKey = api.randomBytes(32);
-        return await api.buildWalletAndWaitForFunds(
-          config,
-          Buffer.from(patientSecretKey).toString('hex'),
-          '',
-        );
+        return await api.buildWalletAndWaitForFunds(config, Buffer.from(patientSecretKey).toString('hex'), '');
       case '2':
         return await buildWalletFromSeed(config, rli);
       case '3':

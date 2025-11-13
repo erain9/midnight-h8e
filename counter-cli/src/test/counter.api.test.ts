@@ -25,7 +25,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
   computeMedicalRecordCommitment,
   generateMedicalDataNonce,
-  type MedicalRecordInput
+  type MedicalRecordInput,
 } from '@midnight-ntwrk/counter-contract';
 
 const logDir = path.resolve(currentDir, '..', 'logs', 'tests', `${new Date().toISOString()}.log`);
