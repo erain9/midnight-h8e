@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -25,7 +25,8 @@ import { type PatientIdentity } from '../../contexts/BrowserDeployedPatientManag
 import type { MedicalRecordInput } from '@midnight-ntwrk/h8s-contract';
 import { computeMedicalRecordCommitment, generateMedicalDataNonce } from '../../utils/medical-commitment';
 import { bytesToHex } from '../../utils/hex';
-import { savePatientRecord, loadPatientRecord, type PatientRecordEntry } from '../../state/patient-record-store';
+import { cachePatientRecord, loadPatientRecord, savePatientRecord, type PatientRecordEntry } from '../../state/patient-record-store';
+import { fetchRemotePatientRecord, persistRemotePatientRecord } from '../../api/patient-records-client';
 import { fromShareablePatientId, isShareablePatientId } from '../../utils/patient-id-format';
 import { parseFHIRPatient } from '../../utils/fhir-parser';
 
@@ -41,6 +42,7 @@ interface WriteFeedback {
 }
 
 type InputMode = 'manual' | 'file';
+type RecordSource = 'local' | 'firebase';
 
 export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, identity, contractAddress }) => {
   const [inputMode, setInputMode] = useState<InputMode>('manual');
@@ -65,15 +67,52 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
   const [readError, setReadError] = useState<string>();
   const [readCommitmentHex, setReadCommitmentHex] = useState<string>();
   const [readMatchingRecord, setReadMatchingRecord] = useState<PatientRecordEntry>();
+  const [readRecordSource, setReadRecordSource] = useState<RecordSource>();
+  const [checkedFirebaseForRead, setCheckedFirebaseForRead] = useState(false);
 
-  const storedRecord = useMemo(() => {
-    if (!identity) {
-      return undefined;
-    }
-    return loadPatientRecord(identity.patientIdHex);
-  }, [identity]);
+  const [storedRecord, setStoredRecord] = useState<PatientRecordEntry>();
+  const [storedRecordSource, setStoredRecordSource] = useState<RecordSource>();
+  const [firebaseWarning, setFirebaseWarning] = useState<string>();
 
   const canInteract = activeApi !== undefined && identity !== undefined;
+
+  useEffect(() => {
+    if (!identity) {
+      setStoredRecord(undefined);
+      setStoredRecordSource(undefined);
+      setFirebaseWarning(undefined);
+      return;
+    }
+    const localRecord = loadPatientRecord(identity.patientIdHex);
+    if (localRecord) {
+      setStoredRecord(localRecord);
+      setStoredRecordSource('local');
+    } else {
+      setStoredRecord(undefined);
+      setStoredRecordSource(undefined);
+    }
+
+    let cancelled = false;
+    void fetchRemotePatientRecord(identity.patientIdHex).then((result) => {
+      if (cancelled) {
+        return;
+      }
+      if (result.status === 'ok') {
+        cachePatientRecord(identity.patientIdHex, result.record);
+        setStoredRecord(result.record);
+        setStoredRecordSource('firebase');
+        setFirebaseWarning(undefined);
+      } else if (result.status === 'not_found') {
+        setFirebaseWarning(undefined);
+      } else if (result.status === 'unavailable') {
+        setFirebaseWarning(result.message ?? 'Firebase patient record store is not configured.');
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [identity]);
 
   const validateDateComponent = (value: string, label: string, min: number, max: number): number => {
     if (!value.trim().length) {
@@ -186,6 +225,27 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
           nonceHex,
           record,
         });
+        const latestLocalRecord = loadPatientRecord(identity.patientIdHex);
+        if (latestLocalRecord) {
+          setStoredRecord(latestLocalRecord);
+          setStoredRecordSource('local');
+        }
+        const remotePersistResult = await persistRemotePatientRecord({
+          patientIdHex: identity.patientIdHex,
+          commitmentHex,
+          nonceHex,
+          record,
+        });
+        if (remotePersistResult.status === 'ok') {
+          cachePatientRecord(identity.patientIdHex, remotePersistResult.record);
+          setStoredRecord(remotePersistResult.record);
+          setStoredRecordSource('firebase');
+          setFirebaseWarning(undefined);
+        } else if (remotePersistResult.status === 'unavailable') {
+          setFirebaseWarning(
+            remotePersistResult.message ?? 'Firebase patient record store is not configured. Data stored locally only.',
+          );
+        }
         setWriteFeedback({ commitmentHex, nonceHex });
       } catch (error: unknown) {
         const err = error instanceof Error ? error : new Error(String(error));
@@ -239,6 +299,8 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
       setReadError(undefined);
       setReadCommitmentHex(undefined);
       setReadMatchingRecord(undefined);
+      setReadRecordSource(undefined);
+      setCheckedFirebaseForRead(false);
 
       try {
         if (!readPatientId.trim().length) {
@@ -252,8 +314,24 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
         const commitmentHex = bytesToHex(commitment);
         setReadCommitmentHex(commitmentHex);
         const patientIdHex = bytesToHex(patientIdBytes);
-        const match = loadPatientRecord(patientIdHex);
-        setReadMatchingRecord(match);
+        const localMatch = loadPatientRecord(patientIdHex);
+        if (localMatch) {
+          setReadMatchingRecord(localMatch);
+          setReadRecordSource('local');
+        }
+        const remoteResult = await fetchRemotePatientRecord(patientIdHex);
+        if (remoteResult.status === 'ok') {
+          cachePatientRecord(patientIdHex, remoteResult.record);
+          setReadMatchingRecord(remoteResult.record);
+          setReadRecordSource('firebase');
+          setCheckedFirebaseForRead(true);
+          setFirebaseWarning(undefined);
+        } else if (remoteResult.status === 'not_found') {
+          setCheckedFirebaseForRead(true);
+          setFirebaseWarning(undefined);
+        } else if (remoteResult.status === 'unavailable') {
+          setFirebaseWarning(remoteResult.message ?? 'Firebase patient record store is not configured.');
+        }
       } catch (error: unknown) {
         const err = error instanceof Error ? error : new Error(String(error));
         let errorMessage = err.message;
@@ -301,8 +379,13 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
           )}
           {storedRecord && (
             <Alert severity="success" variant="outlined">
-              Last stored record for {identity?.patientIdShareable}: {storedRecord.record.name} (Commitment{' '}
-              {storedRecord.commitmentHex.slice(0, 8)}…)
+              Last stored record ({storedRecordSource === 'firebase' ? 'Firebase' : 'this browser'}) for{' '}
+              {identity?.patientIdShareable}: {storedRecord.record.name} (Commitment {storedRecord.commitmentHex.slice(0, 8)}…)
+            </Alert>
+          )}
+          {firebaseWarning && (
+            <Alert severity="warning" variant="outlined">
+              {firebaseWarning}
             </Alert>
           )}
 
@@ -503,13 +586,16 @@ export const MedicalDataPanel: React.FC<MedicalDataPanelProps> = ({ activeApi, i
                   Commitment: {readCommitmentHex}
                   {readMatchingRecord ? (
                     <Typography variant="body2" component="div" color="text.secondary">
-                      Matching local record: {readMatchingRecord.record.name} (DOB {readMatchingRecord.record.birthday.year.toString()}-
+                      Matching plaintext record ({readRecordSource === 'firebase' ? 'Firebase' : 'local cache'}):{' '}
+                      {readMatchingRecord.record.name} (DOB {readMatchingRecord.record.birthday.year.toString()}-
                       {readMatchingRecord.record.birthday.month.toString()}-
                       {readMatchingRecord.record.birthday.day.toString()})
                     </Typography>
                   ) : (
                     <Typography variant="body2" component="div" color="text.secondary">
-                      No matching plaintext record found locally.
+                      {checkedFirebaseForRead
+                        ? 'No matching plaintext record found locally or in Firebase.'
+                        : 'No matching plaintext record found locally.'}
                     </Typography>
                   )}
                 </Alert>

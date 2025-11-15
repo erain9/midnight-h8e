@@ -3,6 +3,32 @@ import react from '@vitejs/plugin-react';
 import wasm from 'vite-plugin-wasm';
 import topLevelAwait from 'vite-plugin-top-level-await';
 import path from 'node:path';
+import {
+  fetchPersistedPatientRecord,
+  hasFirebasePatientStore,
+  savePersistedPatientRecord,
+} from './server/patient-record-service.js';
+import { sanitizePersistedRecordInput } from './server/patient-record-validation.js';
+
+const PATIENT_RECORDS_PATH = '/api/patient-records';
+
+const sendJsonResponse = (res, statusCode, payload) => {
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'application/json');
+  res.end(JSON.stringify(payload));
+};
+
+const parseJsonBody = async (req) => {
+  const chunks = [];
+  for await (const chunk of req) {
+    chunks.push(chunk);
+  }
+  if (!chunks.length) {
+    return {};
+  }
+  const raw = Buffer.concat(chunks).toString('utf8');
+  return JSON.parse(raw);
+};
 
 export default defineConfig({
   cacheDir: './.vite',
@@ -81,6 +107,70 @@ export default defineConfig({
           };
         }
         return null;
+      },
+    },
+    {
+      name: 'patient-records-api',
+      configureServer(server) {
+        server.middlewares.use(async (req, res, next) => {
+          if (!req.url?.startsWith(PATIENT_RECORDS_PATH)) {
+            next();
+            return;
+          }
+
+          if (!hasFirebasePatientStore()) {
+            sendJsonResponse(res, 503, {
+              error: 'Firebase patient record store is not configured. Copy the @h8s-cli .env file or set FIREBASE_* variables.',
+            });
+            return;
+          }
+
+          try {
+            if (req.method === 'GET') {
+              const url = new URL(req.url, 'http://localhost');
+              const patientIdHex = url.pathname.replace(`${PATIENT_RECORDS_PATH}/`, '').toLowerCase();
+              if (!patientIdHex || !/^[0-9a-f]+$/.test(patientIdHex)) {
+                sendJsonResponse(res, 400, { error: 'patientIdHex must be a lowercase hex string.' });
+                return;
+              }
+              const record = await fetchPersistedPatientRecord(patientIdHex);
+              if (record === null) {
+                sendJsonResponse(res, 503, {
+                  error:
+                    'Firebase patient record store is not configured. Copy the @h8s-cli .env file or set FIREBASE_* variables.',
+                });
+                return;
+              }
+              if (record === undefined) {
+                sendJsonResponse(res, 404, { error: 'Patient record not found.' });
+                return;
+              }
+              sendJsonResponse(res, 200, { patientId: patientIdHex, ...record });
+              return;
+            }
+            if (req.method === 'POST') {
+              const body = await parseJsonBody(req);
+              const { patientIdHex, entry } = sanitizePersistedRecordInput(body);
+              const persisted = await savePersistedPatientRecord(patientIdHex, entry);
+              if (!persisted) {
+                sendJsonResponse(res, 503, {
+                  error:
+                    'Firebase patient record store is not configured. Copy the @h8s-cli .env file or set FIREBASE_* variables.',
+                });
+                return;
+              }
+              sendJsonResponse(res, 201, { patientId: patientIdHex, ...persisted });
+              return;
+            }
+            sendJsonResponse(res, 405, { error: 'Method not allowed' });
+          } catch (error) {
+            console.error('[patient-records] Failed to handle request', error);
+            const status = req.method === 'GET' ? 500 : 400;
+            const defaultMessage =
+              req.method === 'GET' ? 'Unable to fetch patient record from Firestore.' : 'Invalid payload.';
+            sendJsonResponse(res, status, { error: error instanceof Error ? error.message : defaultMessage });
+          }
+        });
       },
     },
   ],

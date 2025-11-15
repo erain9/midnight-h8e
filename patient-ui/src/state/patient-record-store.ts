@@ -98,14 +98,22 @@ const fromStoredRecord = (entry: StoredRecordEntry): PatientRecordEntry => ({
   },
 });
 
-export const savePatientRecord = (patientIdHex: string, entry: Omit<PatientRecordEntry, 'updatedAt'>): void => {
+const persistPatientRecord = (patientIdHex: string, entry: PatientRecordEntry): void => {
   const store = readStore();
+  store[patientIdHex] = toStoredRecord(entry);
+  writeStore(store);
+};
+
+export const cachePatientRecord = (patientIdHex: string, entry: PatientRecordEntry): void => {
+  persistPatientRecord(patientIdHex, entry);
+};
+
+export const savePatientRecord = (patientIdHex: string, entry: Omit<PatientRecordEntry, 'updatedAt'>): void => {
   const updatedEntry: PatientRecordEntry = {
     ...entry,
     updatedAt: new Date().toISOString(),
   };
-  store[patientIdHex] = toStoredRecord(updatedEntry);
-  writeStore(store);
+  persistPatientRecord(patientIdHex, updatedEntry);
 };
 
 export const loadPatientRecord = (patientIdHex: string): PatientRecordEntry | undefined => {
