@@ -52,7 +52,7 @@ Plaintext medical data never reaches the ledger. Off-chain stores capture both t
 ## Application flows
 1. **Register or update medical data**
    - User generates or restores a wallet; derive patient ID from the secret key.
-   - Compute commitment = SHA-256(plaintext record || nonce).
+   - Compute commitment = SHA-256(normalized record || nonce).
    - Persist `{record, nonce, commitment}` to Firestore (preferred) or JSON (fallback) via the persistence layer. 【F:h8s-cli/src/patient-data-store.ts†L60-L129】
    - Submit on-chain `write` transaction carrying only the commitment; witness proves ownership.
 2. **Delegate access**
