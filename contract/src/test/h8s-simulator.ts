@@ -72,10 +72,7 @@ export class H8sSimulator {
     return ledger(this.circuitContext.transactionContext.state);
   }
 
-  public allowlist(
-    ownerSecretKey: Uint8Array,
-    delegateId: Uint8Array
-  ): Ledger {
+  public allowlist(ownerSecretKey: Uint8Array, delegateId: Uint8Array): Ledger {
     setStaticPatientSecretKey(ownerSecretKey);
     const result = this.contract.impureCircuits.allowlist(
       this.circuitContext,
@@ -85,10 +82,7 @@ export class H8sSimulator {
     return ledger(this.circuitContext.transactionContext.state);
   }
 
-  public read(
-    secretKey: Uint8Array,
-    patientId: Uint8Array
-  ): Uint8Array {
+  public read(secretKey: Uint8Array, patientId: Uint8Array): Uint8Array {
     setStaticPatientSecretKey(secretKey);
     const result = this.contract.impureCircuits.read(
       this.circuitContext,

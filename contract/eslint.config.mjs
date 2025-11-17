@@ -14,6 +14,7 @@
 // limitations under the License.
 
 import js from "@eslint/js";
+import globals from "globals";
 import plugin from "@typescript-eslint/eslint-plugin";
 import parser from "@typescript-eslint/parser";
 import pluginPrettier from "eslint-plugin-prettier";
@@ -28,6 +29,9 @@ export default [
         ecmaVersion: "latest",
         sourceType: "module",
         project: ["./tsconfig.json"]
+      },
+      globals: {
+        ...globals.node
       }
     },
     plugins: {
