@@ -20,7 +20,7 @@
     "testcontainers": "^11.7.2",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3",
-    "vitest": "^4.0.8"
+    "vitest": "^4.0.13"
   },
   "dependencies": {
     "@midnight-ntwrk/compact-runtime": "^0.9.0",
