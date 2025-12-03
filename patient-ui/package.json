@@ -35,7 +35,7 @@
     "@midnight-ntwrk/midnight-js-utils": "2.0.2",
     "@midnight-ntwrk/zswap": "^4.0.0",
     "@mui/icons-material": "^7.3.5",
-    "@mui/material": "^7.3.5",
+    "@mui/material": "^7.3.6",
     "@noble/hashes": "^1.5.0",
     "dotenv": "^16.4.5",
     "fp-ts": "^2.16.5",
